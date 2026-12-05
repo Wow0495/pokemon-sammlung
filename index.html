@@ -1,0 +1,1398 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pokémon Sammlung</title>
+<meta name="description" content="Private, offline-fähige Verwaltung einer Sammelkarten-Sammlung">
+<meta name="theme-color" content="#2f6fde">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#f6f5f2;--surface:#ffffff;--surface2:#efede8;--ink:#1d1d1f;--ink2:#4f4d48;--muted:#86837c;
+  --line:#e0ddd5;--accent:#2f6fde;--accent-ink:#fff;--good:#2e7d32;--warn:#a85f00;--bad:#c62828;
+  --bar:#3f73c9;--bar-soft:#c9d8f2;--shadow:0 1px 2px rgba(0,0,0,.06),0 3px 10px rgba(0,0,0,.05);
+  --radius:12px;color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#131316;--surface:#1c1c20;--surface2:#26262b;--ink:#ececec;--ink2:#b9b6ae;--muted:#8a877f;
+  --line:#34343a;--accent:#6ea1ff;--accent-ink:#0d1526;--good:#66bb6a;--warn:#f0a43a;--bad:#ef6b6b;
+  --bar:#6ea1ff;--bar-soft:#2c3d5c;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#131316;--surface:#1c1c20;--surface2:#26262b;--ink:#ececec;--ink2:#b9b6ae;--muted:#8a877f;
+  --line:#34343a;--accent:#6ea1ff;--accent-ink:#0d1526;--good:#66bb6a;--warn:#f0a43a;--bad:#ef6b6b;
+  --bar:#6ea1ff;--bar-soft:#2c3d5c;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent)}
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.hwrap{max-width:1400px;margin:0 auto;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:700;font-size:17px;margin-right:8px;white-space:nowrap}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{border:0;background:none;padding:7px 12px;border-radius:999px;cursor:pointer;color:var(--ink2)}
+nav button.on{background:var(--ink);color:var(--bg)}
+main{max-width:1400px;margin:0 auto;padding:16px}
+.btn{border:1px solid var(--line);background:var(--surface);padding:7px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{color:var(--bad)}
+.btn.sm{padding:4px 9px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+input[type=text],input[type=number],input[type=date],input[type=search],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
+textarea{width:100%;min-height:70px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow)}
+.banner{background:color-mix(in srgb,var(--warn) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));padding:9px 12px;border-radius:10px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+.filters select,.filters input{width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;cursor:pointer;box-shadow:var(--shadow);border-top:3px solid var(--type,var(--line));display:flex;flex-direction:column;position:relative}
+.tile:hover{transform:translateY(-1px)}
+.img{aspect-ratio:63/88;background:var(--surface2);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.img img{width:100%;height:100%;object-fit:contain;display:block}
+.tile .meta{padding:8px 9px 10px;display:flex;flex-direction:column;gap:2px}
+.tile .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .pr{display:flex;justify-content:space-between;align-items:baseline;margin-top:3px}
+.price{font-variant-numeric:tabular-nums;font-weight:600}
+.badges{position:absolute;top:6px;left:6px;right:6px;display:flex;gap:4px;justify-content:space-between;pointer-events:none}
+.badge{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.badge.q{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.badge.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+.badge.good{color:var(--good)}
+.rar{font-size:12px;letter-spacing:-1px}
+.rar.gold{color:#b8860b}
+table{border-collapse:collapse;width:100%}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--surface);cursor:pointer;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--surface2)}
+.tablewrap{overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.thumb{width:34px;height:47px;object-fit:contain;background:var(--surface2);border-radius:3px;display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px}
+.modal>.box{background:var(--surface);border-radius:16px;max-width:1000px;width:100%;padding:18px;position:relative;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.close{position:absolute;right:12px;top:10px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--muted)}
+.detail{display:grid;grid-template-columns:minmax(220px,340px) 1fr;gap:20px}
+@media (max-width:720px){.detail{grid-template-columns:1fr}}
+.detail.checkview{grid-template-columns:minmax(150px,230px) 1fr}
+@media (max-width:720px){.detail.checkview{grid-template-columns:110px 1fr;gap:12px}.detail.checkview h2{font-size:18px}}
+.syncstate{font-size:11px;font-weight:600;color:#cfe;opacity:.9;margin-left:6px;white-space:nowrap}
+.syncstate.err{color:#ffb4a8}
+.flag{display:inline-flex;align-items:center;gap:4px;vertical-align:middle;font-weight:700}
+.flag svg{border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.25);flex:none}
+.badge .flag svg{width:16px;height:11px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:4px 12px;font-size:14px}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.form label>*{color:var(--ink);font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:14px}
+.stat .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .l{font-size:12px;color:var(--muted)}
+.dash{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.bars{display:flex;flex-direction:column;gap:6px}
+.barrow{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;font-size:13px}
+.barrow .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{height:12px;background:var(--surface2);border-radius:0 4px 4px 0;position:relative}
+.fill{height:12px;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}
+.toplist{display:flex;flex-direction:column;gap:6px}
+.toplist .it{display:flex;gap:8px;align-items:center;cursor:pointer}
+.prog{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden}
+.prog>div{height:100%;background:var(--bar)}
+.miss img{filter:grayscale(1) opacity(.35)}
+.setgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.setgrid .c{position:relative;font-size:12px}
+.setgrid .c .n{position:absolute;bottom:4px;left:4px;background:var(--surface);border-radius:4px;padding:0 4px}
+.setgrid .c button{position:absolute;bottom:4px;right:4px}
+.binder{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:520px}
+.slot{aspect-ratio:63/88;border:1px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;color:var(--muted);font-size:12px}
+.slot img{width:100%;height:100%;object-fit:contain}
+.review{display:grid;grid-template-columns:160px 1fr;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.review{grid-template-columns:1fr}}
+.review .frame img{width:100%;border-radius:8px;display:block}
+.cands{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.cand{width:120px;border:2px solid var(--line);border-radius:10px;padding:4px;cursor:pointer;font-size:12px;background:var(--surface)}
+.cand.sel{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent)}
+.cand .img{border-radius:6px}
+.conf{font-weight:700;font-variant-numeric:tabular-nums}
+.conf.lo{color:var(--bad)}.conf.mid{color:var(--warn)}.conf.hi{color:var(--good)}
+#busy{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:60;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;min-width:280px;display:none;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+#busy .prog{background:color-mix(in srgb,var(--bg) 25%,transparent);margin-top:6px}
+#busy .prog>div{background:var(--bg)}
+#toasts{position:fixed;right:16px;top:70px;z-index:70;display:flex;flex-direction:column;gap:8px;max-width:360px}
+.toast{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);padding:10px 12px;border-radius:8px;box-shadow:var(--shadow)}
+.toast.err{border-left-color:var(--bad)}.toast.ok{border-left-color:var(--good)}
+.spark{display:block}
+.empty{padding:40px 16px;text-align:center;color:var(--muted)}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-size:12px;margin:0 4px 4px 0}
+.hide{display:none!important}
+#print{display:none}
+@media print{
+  header,main,#busy,#toasts,.modal{display:none!important}
+  #print{display:block;color:#000;background:#fff;font-size:11px}
+  #print table td,#print table th{border-bottom:1px solid #999;padding:3px 5px;color:#000;background:#fff;position:static}
+}
+@media (max-width:560px){
+  main{padding:12px}.grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  .kv{grid-template-columns:110px 1fr}.brand{font-size:15px}
+}
+</style>
+<style id="theme">
+/* ===== Theme „Trainer-Kartei“: Pokédex-Rot, Nachtblau, Elektro-Gelb, Typ-Farben, Holo-Glanz ===== */
+:root{
+  --bg:#eef2fb;--surface:#ffffff;--surface2:#e8edf8;--ink:#141c3a;--ink2:#3c4670;--muted:#7a83a6;--line:#d8dff0;
+  --accent:#e3350d;--accent-ink:#fff;--accent2:#ffcb05;--navy:#1b2a5c;--navy2:#2c4290;
+  --bar:#2f5fc4;--bar-soft:#c9d6f3;--shadow:0 2px 6px rgba(20,28,58,.08),0 8px 24px rgba(20,28,58,.06);--radius:16px;
+  --holo:linear-gradient(110deg,#ff6b9a,#ffd36b 20%,#7dffb0 40%,#6bc8ff 60%,#b07dff 80%,#ff6b9a);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0b1024;--surface:#141b36;--surface2:#1c2546;--ink:#eef1ff;--ink2:#b8c0e6;--muted:#7e88b3;--line:#283363;
+  --accent:#ff5a3c;--accent-ink:#fff;--accent2:#ffd43b;--navy:#0f1733;--navy2:#22336e;--bar:#6e9bff;--bar-soft:#25335f;
+  --shadow:0 2px 10px rgba(0,0,0,.45);}}
+:root[data-theme="dark"]{
+  --bg:#0b1024;--surface:#141b36;--surface2:#1c2546;--ink:#eef1ff;--ink2:#b8c0e6;--muted:#7e88b3;--line:#283363;
+  --accent:#ff5a3c;--accent-ink:#fff;--accent2:#ffd43b;--navy:#0f1733;--navy2:#22336e;--bar:#6e9bff;--bar-soft:#25335f;
+  --shadow:0 2px 10px rgba(0,0,0,.45);}
+html,body{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+body{background:
+  radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--navy2) 14%,transparent) 1px,transparent 1.5px) 0 0/22px 22px,
+  radial-gradient(1200px 500px at 85% -10%,color-mix(in srgb,var(--accent2) 22%,transparent),transparent 70%),
+  radial-gradient(900px 500px at -10% 10%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 70%),var(--bg);
+  background-attachment:fixed}
+h1,h2,h3,.brand,.stat .v{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.01em}
+/* Kopfzeile wie ein Pokédex-Gerät */
+header{background:linear-gradient(120deg,var(--navy) 0%,var(--navy2) 70%,#3a1f6e 100%);border-bottom:0;box-shadow:0 4px 18px rgba(10,16,40,.35);backdrop-filter:none}
+header::after{content:"";display:block;height:4px;background:var(--holo);background-size:200% 100%;animation:holoSlide 8s linear infinite}
+.brand{color:#fff;display:flex;align-items:center;gap:10px;font-size:19px;font-weight:800}
+.brand .emb{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 18%,#9fd0ff 19% 30%,#2f7bff 31% 62%,#0d2a6b 63%);
+  box-shadow:0 0 0 3px #fff,0 0 0 5px var(--accent),0 0 14px #6bc8ff;flex:none;position:relative}
+.brand .emb::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 -6px 10px rgba(0,0,0,.35)}
+.brand .ball{width:36px;height:36px;border-radius:50%;flex:none;position:relative;border:3px solid #111;
+  background:linear-gradient(180deg,#ee1515 0 46%,#111 46% 54%,#f4f4f4 54%);box-shadow:0 2px 8px rgba(0,0,0,.4),inset -4px -5px 0 rgba(0,0,0,.12);transition:transform .4s}
+.brand .ball::after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid #111;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #ddd inset}
+.brand:hover .ball{transform:rotate(-20deg)}
+.wordmark{color:var(--accent2);font-weight:900;letter-spacing:.02em;-webkit-text-stroke:1.5px #2a75bb;paint-order:stroke fill;text-shadow:0 2px 0 #1b3d7a}
+.setlogo{height:44px;max-width:150px;object-fit:contain;display:block}
+.setsym{height:18px;width:18px;object-fit:contain;vertical-align:-3px;margin-right:4px}
+.brand .lights{display:flex;gap:5px;margin-left:2px}.brand .lights i{width:9px;height:9px;border-radius:50%;display:block;box-shadow:inset 0 -2px 3px rgba(0,0,0,.3)}
+.brand small{display:block;font-size:11px;font-weight:600;color:var(--accent2);letter-spacing:.08em;text-transform:uppercase;margin-top:-2px}
+nav button{color:#cdd6ff;font-weight:600}
+nav button:hover{background:rgba(255,255,255,.1);color:#fff}
+nav button.on{background:var(--accent2);color:var(--navy);box-shadow:0 2px 0 #c79a00}
+/* Buttons */
+.btn{border-radius:10px;font-weight:600;transition:transform .12s,box-shadow .12s,border-color .12s}
+.btn:hover{transform:translateY(-1px)}
+.btn.pri{background:linear-gradient(180deg,#ff5a36,var(--accent));border-color:#b8280a;box-shadow:0 3px 0 #a62208,0 6px 14px color-mix(in srgb,var(--accent) 35%,transparent)}
+.btn.pri:active{transform:translateY(2px);box-shadow:0 1px 0 #a62208}
+input[type=text],input[type=number],input[type=date],input[type=search],select,textarea{border-radius:10px;border-width:1.5px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--bar);box-shadow:0 0 0 3px color-mix(in srgb,var(--bar) 25%,transparent)}
+#q{padding-left:36px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%237a83a6' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px 50%}
+.panel{border-radius:var(--radius);border:1px solid var(--line)}
+.dash .panel h3{display:flex;align-items:center;gap:8px}
+.dash .panel h3::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c,var(--accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--c,var(--accent)) 25%,transparent)}
+.dash .panel:nth-child(5n+1){--c:#d9622b}.dash .panel:nth-child(5n+2){--c:#3d7fc4}.dash .panel:nth-child(5n+3){--c:#5a9e4b}.dash .panel:nth-child(5n+4){--c:#d4a514}.dash .panel:nth-child(5n+5){--c:#9b59b6}
+.banner{border-radius:12px;background:color-mix(in srgb,var(--accent2) 22%,var(--surface));border-color:color-mix(in srgb,var(--accent2) 60%,var(--line))}
+/* Kennzahlen wie Energie-Marker */
+.stat{position:relative;overflow:hidden;padding-left:62px}
+.stat::before{content:"";position:absolute;left:14px;top:50%;width:34px;height:34px;margin-top:-17px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.7),transparent 45%),var(--c);box-shadow:inset 0 -3px 6px rgba(0,0,0,.25)}
+.stats .stat:nth-child(1){--c:#d9622b}.stats .stat:nth-child(2){--c:#d4a514}.stats .stat:nth-child(3){--c:#3d7fc4}.stats .stat:nth-child(4){--c:#5a9e4b}.stats .stat:nth-child(5){--c:#9b59b6}
+.stat .v{font-weight:800}
+/* Karten-Kacheln: Rahmen in Typ-Farbe, Holo-Glanz, Neigen */
+.grid{gap:18px}
+.tile{border:0;border-radius:14px;padding:6px;background:linear-gradient(160deg,color-mix(in srgb,var(--type,#a8a29e) 85%,#fff),color-mix(in srgb,var(--type,#a8a29e) 60%,#000));
+  box-shadow:0 2px 0 color-mix(in srgb,var(--type,#a8a29e) 60%,#000),var(--shadow);transform:perspective(800px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .2s ease,box-shadow .2s ease;will-change:transform}
+.tile:hover{transform:perspective(800px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-4px) scale(1.02);box-shadow:0 2px 0 color-mix(in srgb,var(--type,#a8a29e) 60%,#000),0 14px 30px rgba(10,16,40,.28);z-index:2}
+.tile .img{border-radius:9px;position:relative;background:color-mix(in srgb,var(--type,#a8a29e) 18%,var(--surface2))}
+.tile .img::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s;mix-blend-mode:color-dodge;
+  background:linear-gradient(115deg,transparent 25%,rgba(255,120,200,.55) 38%,rgba(120,255,240,.55) 48%,rgba(255,240,120,.55) 58%,transparent 72%);
+  background-size:260% 260%;background-position:var(--mx,50%) var(--my,50%)}
+.tile.foil .img::after{opacity:0}
+.tile.foil:hover .img::after{opacity:.7}
+.tile.gold .img::after{opacity:.08}
+.tile .meta{background:var(--surface);border-radius:9px;margin-top:6px;padding:7px 9px 8px}
+.tile .nm{font-weight:700}
+.tile .price{background:var(--accent2);color:#1b2a5c;padding:1px 9px;border-radius:999px;font-weight:800;font-size:13px;box-shadow:0 1px 0 #c79a00}
+.tile .price:empty{display:none}
+.badges{top:12px;left:12px;right:12px;z-index:3}
+.badge{font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.badges .badge:first-child{background:var(--navy);color:#fff;border-color:var(--navy)}
+.badge.q{background:var(--accent);border-color:var(--accent);color:#fff}
+.rar.gold{color:#e0a800;text-shadow:0 0 6px rgba(255,200,0,.7)}
+.tile.gold{box-shadow:0 2px 0 color-mix(in srgb,var(--type,#a8a29e) 60%,#000),0 0 0 2px #ffd85a,0 6px 22px rgba(255,190,0,.35)}
+/* Tabelle */
+.tablewrap{border-radius:var(--radius)}
+th{background:var(--navy);color:#cdd6ff;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+tr.click:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 50%,transparent)}
+/* Balken, Fortschritt */
+.fill{background:linear-gradient(90deg,var(--bar),color-mix(in srgb,var(--bar) 70%,#6bc8ff))}
+.prog{height:10px;border-radius:999px}
+.prog>div{background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px}
+#busy{background:var(--navy);color:#fff;border:2px solid var(--accent2)}
+#busy .prog>div{background:repeating-linear-gradient(45deg,var(--accent2) 0 10px,#ffe27a 10px 20px);background-size:28px 28px;animation:stripes .6s linear infinite}
+/* Sets & Binder */
+.setgrid .c .img{border-radius:8px;box-shadow:var(--shadow)}
+.setgrid .c:not(.miss) .img{box-shadow:0 0 0 2px var(--accent2),var(--shadow)}
+.binder{background:linear-gradient(160deg,var(--navy),var(--navy2));padding:14px;border-radius:18px;box-shadow:var(--shadow)}
+.slot{border:1.5px dashed rgba(255,255,255,.25);color:rgba(255,255,255,.55);background:rgba(255,255,255,.04)}
+.slot:has(img){border-style:solid;border-color:rgba(255,255,255,.35)}
+/* Detail, Prüfliste */
+.modal>.box{border-radius:22px;border-top:6px solid var(--accent)}
+.detail .img{box-shadow:0 10px 30px rgba(10,16,40,.3)}
+.cand{border-radius:12px}.cand.sel{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+.empty h2{font-size:26px}
+.empty::before{content:"";display:block;width:84px;height:84px;margin:0 auto 14px;border-radius:50%;background:var(--holo);opacity:.8;filter:blur(.3px);
+  -webkit-mask:radial-gradient(circle,transparent 30%,#000 31%);mask:radial-gradient(circle,transparent 30%,#000 31%);animation:spin 12s linear infinite}
+.toast{border-radius:12px;border-left-width:6px}
+/* ===== Stil-Varianten (Einstellungen → Stil) ===== */
+/* 2) Pikachu Elektro: Gelb, Schwarz, Blitz-Streifen */
+:root[data-style="pikachu"]{--bg:#fff6cf;--surface:#fffdf3;--surface2:#fff0b0;--ink:#1d1a10;--ink2:#4a4321;--muted:#8a7f4f;--line:#f0dc8a;
+  --accent:#e3350d;--accent2:#ffd400;--navy:#161616;--navy2:#2b2b2b;--bar:#d9a400;--bar-soft:#f5e3a0;color-scheme:light}
+:root[data-style="pikachu"] body{background:repeating-linear-gradient(-45deg,transparent 0 40px,rgba(255,212,0,.18) 40px 44px),
+  radial-gradient(800px 400px at 90% -10%,rgba(227,53,13,.15),transparent 70%),var(--bg);background-attachment:fixed}
+:root[data-style="pikachu"] header{background:linear-gradient(120deg,#111,#2b2b2b)}
+:root[data-style="pikachu"] header::after{height:8px;background:repeating-linear-gradient(135deg,#ffd400 0 14px,#111 14px 28px);animation:stripes 1.2s linear infinite;background-size:40px 8px}
+:root[data-style="pikachu"] .brand .ball{background:radial-gradient(circle at 30% 60%,#e3350d 0 14%,transparent 15%),radial-gradient(circle at 70% 60%,#e3350d 0 14%,transparent 15%),#ffd400}
+:root[data-style="pikachu"] .brand .ball::after{display:none}
+:root[data-style="pikachu"] .btn.pri{background:linear-gradient(180deg,#ffe14d,#ffd400);color:#111;border-color:#b89600;box-shadow:0 3px 0 #a88a00}
+/* 3) Holo / Illustration Rare: dunkel, schillernd, Glas-Flächen */
+:root[data-style="holo"]{--bg:#0a0820;--surface:rgba(255,255,255,.06);--surface2:rgba(255,255,255,.09);--ink:#f3f0ff;--ink2:#cfc8f5;--muted:#9890c4;--line:rgba(255,255,255,.14);
+  --accent:#ff4fa3;--accent2:#7dfcd8;--navy:#120e33;--navy2:#2a1b5e;--bar:#8f7dff;--bar-soft:#2b2560;--shadow:0 6px 24px rgba(0,0,0,.5);color-scheme:dark}
+:root[data-style="holo"] body{background:radial-gradient(800px 600px at 10% 0%,rgba(255,79,163,.25),transparent 60%),radial-gradient(900px 700px at 100% 30%,rgba(125,252,216,.18),transparent 60%),
+  radial-gradient(700px 600px at 40% 110%,rgba(143,125,255,.3),transparent 60%),#0a0820;background-attachment:fixed}
+:root[data-style="holo"] header{background:rgba(10,8,32,.75);backdrop-filter:blur(12px)}
+:root[data-style="holo"] header::after{height:3px}
+:root[data-style="holo"] .panel,:root[data-style="holo"] .tile .meta,:root[data-style="holo"] .tablewrap{backdrop-filter:blur(10px)}
+:root[data-style="holo"] .tile{background:var(--holo);background-size:300% 300%;animation:holoSlide 10s linear infinite}
+:root[data-style="holo"] .tile .meta{background:rgba(10,8,32,.85)}
+:root[data-style="holo"] .modal>.box{background:#151036;border-top-color:#ff4fa3}
+:root[data-style="holo"] select,:root[data-style="holo"] input{background-color:#151036}
+:root[data-style="holo"] .btn{background:rgba(255,255,255,.08)}
+:root[data-style="holo"] .btn.pri{background:linear-gradient(90deg,#ff4fa3,#8f7dff);border-color:transparent;box-shadow:0 4px 18px rgba(255,79,163,.4)}
+:root[data-style="holo"] th{background:#120e33}
+/* 4) Retro Game Boy: vier Grüntöne, Pixel-Optik */
+:root[data-style="gameboy"]{--bg:#9bbc0f;--surface:#c4d96b;--surface2:#8bac0f;--ink:#0f380f;--ink2:#306230;--muted:#306230;--line:#306230;
+  --accent:#0f380f;--accent2:#e0f08a;--navy:#0f380f;--navy2:#306230;--bar:#0f380f;--bar-soft:#8bac0f;--radius:0px;--shadow:4px 4px 0 #0f380f;color-scheme:light;
+  --holo:repeating-linear-gradient(90deg,#0f380f 0 8px,#306230 8px 16px,#8bac0f 16px 24px,#9bbc0f 24px 32px)}
+:root[data-style="gameboy"] header::after{display:none}
+:root[data-style="gameboy"] header{background:linear-gradient(180deg,#306230,#0f380f);border-bottom:4px solid #0f380f;box-shadow:0 4px 0 #8bac0f}
+:root[data-style="gameboy"] *{font-family:"Cascadia Mono",Consolas,"Courier New",monospace!important;border-radius:0!important}
+:root[data-style="gameboy"] body{background:repeating-linear-gradient(0deg,rgba(15,56,15,.06) 0 2px,transparent 2px 4px),var(--bg)}
+:root[data-style="gameboy"] .tile{background:#0f380f;box-shadow:4px 4px 0 #306230;--type:#0f380f}
+:root[data-style="gameboy"] .tile .img img,:root[data-style="gameboy"] .detail .img img{filter:sepia(.4) hue-rotate(40deg) saturate(.8) contrast(1.05)}
+:root[data-style="gameboy"] .tile:hover{transform:translate(-2px,-2px)}
+:root[data-style="gameboy"] .tile .price{background:#0f380f;color:#9bbc0f;box-shadow:none}
+:root[data-style="gameboy"] .btn,:root[data-style="gameboy"] .panel{border:2px solid #0f380f}
+:root[data-style="gameboy"] .btn.pri{background:#0f380f;color:#9bbc0f;box-shadow:3px 3px 0 #306230}
+:root[data-style="gameboy"] .wordmark{color:#9bbc0f;-webkit-text-stroke:0;text-shadow:2px 2px 0 #0f380f}
+:root[data-style="gameboy"] .brand .ball{background:#9bbc0f;border-color:#0f380f;box-shadow:none}
+:root[data-style="gameboy"] .brand .lights i:first-child{background:#e3350d!important}
+:root[data-style="gameboy"] .rar.gold{color:#0f380f;text-shadow:none}
+/* 5) Glurak Feuer: Anthrazit mit Flammenverlauf */
+:root[data-style="feuer"]{--bg:#16110e;--surface:#211915;--surface2:#2c211b;--ink:#fff3e8;--ink2:#e6c9b3;--muted:#a88b77;--line:#3d2c22;
+  --accent:#ff6a00;--accent2:#ffc23a;--navy:#1c120d;--navy2:#5a1e0b;--bar:#ff8a2a;--bar-soft:#4a2a17;--shadow:0 4px 18px rgba(0,0,0,.5);color-scheme:dark;
+  --holo:linear-gradient(90deg,#ff2d00,#ff8a00,#ffd23a,#ff8a00,#ff2d00)}
+:root[data-style="feuer"] body{background:radial-gradient(900px 500px at 50% 120%,rgba(255,90,0,.35),transparent 65%),radial-gradient(600px 400px at 90% -10%,rgba(255,194,58,.15),transparent 70%),var(--bg);background-attachment:fixed}
+:root[data-style="feuer"] header{background:linear-gradient(120deg,#1c120d,#5a1e0b 70%,#a0300c)}
+:root[data-style="feuer"] .btn.pri{background:linear-gradient(180deg,#ff8a2a,#ff4d00);border-color:#a83200;box-shadow:0 3px 0 #8a2800,0 0 18px rgba(255,106,0,.45)}
+:root[data-style="feuer"] .tile.gold{box-shadow:0 0 0 2px #ffc23a,0 0 26px rgba(255,120,0,.55)}
+@keyframes holoSlide{to{background-position:200% 0}}
+@keyframes stripes{to{background-position:28px 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.tile,.tile:hover{transform:none}}
+@media (max-width:560px){.brand small{display:none}.grid{gap:12px}.stat{padding-left:58px}}
+</style>
+</head>
+<body>
+<header><div class="hwrap">
+  <div class="brand"><span class="ball" aria-hidden="true"></span><span><span class="wordmark">Pokémon</span> Sammlung<small>Trainer-Kartei · TCG</small></span>
+    <span class="lights" aria-hidden="true"><i style="background:#ff4d4d"></i><i style="background:#ffd43b"></i><i style="background:#51cf66"></i></span><span id="syncState" class="syncstate" role="status"></span></div>
+  <nav id="nav">
+    <button data-v="collection" class="on">Sammlung</button>
+    <button data-v="dashboard">Dashboard</button>
+    <button data-v="check">Preischeck</button>
+    <button data-v="sets">Sets</button>
+    <button data-v="binder">Binder</button>
+    <button data-v="import">Import</button>
+    <button data-v="backup">Backup &amp; Einstellungen</button>
+  </nav>
+</div></header>
+<main id="main"></main>
+<div id="busy"><div id="busyText"></div><div class="prog"><div id="busyBar" style="width:0"></div></div></div>
+<div id="toasts"></div>
+<div id="print"></div>
+<script>
+"use strict";
+/* ===================== Konstanten ===================== */
+const API = "https://api.tcgdex.net/v2";
+const SCHEMA_VERSION = 1;
+const WESTERN = new Set(["en","de","fr","it","es","pt","nl","pl","ru"]);
+const LANGS = [ // physische Kartensprache -> API-Sprache, Cardmarket-Sprach-ID
+  {code:"DE",label:"Deutsch",api:"de",cm:3},{code:"EN",label:"Englisch",api:"en",cm:1},
+  {code:"JA",label:"Japanisch",api:"ja",cm:7},{code:"KO",label:"Koreanisch",api:"ko",cm:10,fallback:"ja"},
+  {code:"ZH-TW",label:"Chinesisch (trad.)",api:"zh-tw",cm:11},{code:"ZH-CN",label:"Chinesisch (vereinf.)",api:"zh-cn",cm:6},
+  {code:"FR",label:"Französisch",api:"fr",cm:2},{code:"IT",label:"Italienisch",api:"it",cm:5},
+  {code:"ES",label:"Spanisch",api:"es",cm:4},{code:"PT",label:"Portugiesisch",api:"pt",cm:8},{code:"NL",label:"Niederländisch",api:"nl",cm:null}
+];
+const LANG = Object.fromEntries(LANGS.map(l=>[l.code,l]));
+/* Kleine Sprach-Flaggen als SVG (Emoji-Flaggen zeigt Windows nicht an) */
+const FLAG_SVG = {
+  DE:`<rect width="30" height="20" fill="#000"/><rect y="6.67" width="30" height="6.67" fill="#dd0000"/><rect y="13.33" width="30" height="6.67" fill="#ffce00"/>`,
+  EN:`<rect width="30" height="20" fill="#012169"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="4"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.6"/><path d="M15 0V20M0 10H30" stroke="#fff" stroke-width="6"/><path d="M15 0V20M0 10H30" stroke="#c8102e" stroke-width="3.4"/>`,
+  JA:`<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#bc002d"/>`,
+  KO:`<rect width="30" height="20" fill="#fff"/><path d="M10 10a5 5 0 0 1 10 0z" fill="#cd2e3a"/><path d="M10 10a5 5 0 0 0 10 0z" fill="#0047a0"/><g stroke="#000" stroke-width="1.2"><path d="M3 3l4 3M23 14l4 3M27 3l-4 3M7 14l-4 3"/></g>`,
+  "ZH-CN":`<rect width="30" height="20" fill="#de2910"/><path d="M6 3l1.2 3.6H11L8 8.8l1.1 3.6L6 10.2 2.9 12.4 4 8.8 1 6.6h3.8z" fill="#ffde00"/>`,
+  "ZH-TW":`<rect width="30" height="20" fill="#fe0000"/><rect width="15" height="10" fill="#000095"/><circle cx="7.5" cy="5" r="2.6" fill="#fff"/>`,
+  FR:`<rect width="10" height="20" fill="#0055a4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ef4135"/>`,
+  IT:`<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/>`,
+  ES:`<rect width="30" height="20" fill="#aa151b"/><rect y="5" width="30" height="10" fill="#f1bf00"/>`,
+  PT:`<rect width="30" height="20" fill="#ff0000"/><rect width="12" height="20" fill="#006600"/><circle cx="12" cy="10" r="3.2" fill="#ffcc00"/>`,
+  NL:`<rect width="30" height="20" fill="#21468b"/><rect width="30" height="13.33" fill="#fff"/><rect width="30" height="6.67" fill="#ae1c28"/>`
+};
+function flag(code,withText=true){const s=FLAG_SVG[code];const l=LANG[code]?.label||code;
+  return `<span class="flag" title="${esc(l)}">${s?`<svg viewBox="0 0 30 20" width="18" height="12" aria-hidden="true">${s}</svg>`:""}${withText?`<span>${esc(code)}</span>`:""}</span>`;}
+const VARIANTS = {normal:"Normal",holo:"Holo",reverse:"Reverse Holo",first:"1. Edition",promo:"Promo",stamp:"Stempel"};
+const CONDITIONS = ["MT","NM","EX","GD","LP","PL","PO"];
+const STATUS = {collection:"Sammlung",trade:"Doppelt / Tausch",sell:"Verkaufen",wish:"Wunschliste"};
+const TYPE_COLORS = {grass:"#5a9e4b",fire:"#d9622b",water:"#3d7fc4",lightning:"#d4a514",psychic:"#9b59b6",fighting:"#b5651d",darkness:"#4a4a5a",metal:"#8a9aa6",dragon:"#8a7a2f",fairy:"#d77fa1",colorless:"#a8a29e"};
+const TYPE_ALIASES = {grass:"grass",pflanze:"grass",fire:"fire",feuer:"fire",water:"water",wasser:"water",lightning:"lightning",elektro:"lightning",psychic:"psychic",psycho:"psychic",fighting:"fighting",kampf:"fighting",darkness:"darkness",finsternis:"darkness",metal:"metal",metall:"metal",dragon:"dragon",drache:"dragon",fairy:"fairy",fee:"fairy",colorless:"colorless",farblos:"colorless"};
+const TYPE_DE = {grass:"Pflanze",fire:"Feuer",water:"Wasser",lightning:"Elektro",psychic:"Psycho",fighting:"Kampf",darkness:"Finsternis",metal:"Metall",dragon:"Drache",fairy:"Fee",colorless:"Farblos"};
+const STYLES = {pokedex:"Pokédex (Rot/Blau/Gelb)",pikachu:"Pikachu Elektro",holo:"Holo-Glanz (dunkel)",feuer:"Glurak Feuer (dunkel)",gameboy:"Retro Game Boy"};
+const DEFAULT_SETTINGS = {
+  style:"gameboy", theme:"system", nmMaxAge:30, backupDays:14, concurrency:3, includeRefPrices:true,
+  cmTemplate:"https://www.cardmarket.com/de/Pokemon/Products?idProduct={idProduct}&language={langId}&minCondition=2{reverse}",
+  cmSearchTemplate:"https://www.cardmarket.com/de/Pokemon/Products/Search?searchString={name}"
+};
+
+/* ===================== Hilfsfunktionen ===================== */
+const $ = (s,el=document)=>el.querySelector(s);
+const $$ = (s,el=document)=>[...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const eur = new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
+const fmtEur = v => v==null||isNaN(v) ? "unbekannt" : eur.format(v);
+const fmtDate = d => d ? new Date(d).toLocaleDateString("de-DE") : "unbekannt";
+const today = () => new Date().toISOString().slice(0,10);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "u"+Date.now().toString(36)+Math.random().toString(36).slice(2));
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const norm = s => String(s??"").normalize("NFKC").toLowerCase();
+const catKey = (lang,id) => `${lang}:${id}`;
+function toast(msg,kind=""){const t=document.createElement("div");t.className="toast "+kind;t.textContent=msg;$("#toasts").appendChild(t);setTimeout(()=>t.remove(),kind==="err"?9000:4500);}
+function busy(text,frac){const b=$("#busy");if(text==null){b.style.display="none";return;}b.style.display="block";$("#busyText").textContent=text;$("#busyBar").style.width=Math.round((frac||0)*100)+"%";}
+function germanError(e){
+  if(!navigator.onLine) return "Keine Internetverbindung. Gespeicherte Daten bleiben verfügbar, Abruf bitte später wiederholen.";
+  const m=String(e&&e.message||e);
+  if(m.includes("404")) return "Karte nicht gefunden (die Karten-API kennt diese ID nicht).";
+  if(m.includes("Failed to fetch")||m.includes("NetworkError")) return "Die Karten-API ist gerade nicht erreichbar. Bitte später erneut versuchen.";
+  if(m.includes("429")) return "Zu viele Anfragen an die Karten-API. Bitte kurz warten und erneut versuchen.";
+  if(m.includes("5")&&m.includes("HTTP")) return "Die Karten-API meldet einen Serverfehler. Bitte später erneut versuchen.";
+  return m;
+}
+async function pool(list,n,fn,onProg){let i=0,done=0;const res=new Array(list.length);
+  async function w(){while(i<list.length){const k=i++;try{res[k]=await fn(list[k],k);}catch(e){res[k]={error:e};}done++;onProg&&onProg(done,list.length);}}
+  await Promise.all(Array.from({length:Math.min(n,list.length)},w));return res;}
+
+/* ===================== IndexedDB ===================== */
+let db;
+const STORES = {items:"uid",catalog:"key",prices:"key",sets:"key",images:null,frames:null,meta:null};
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open("kartensammlung",1);
+  r.onupgradeneeded=()=>{const d=r.result;for(const [s,kp] of Object.entries(STORES)) if(!d.objectStoreNames.contains(s)) d.createObjectStore(s,kp?{keyPath:kp}:undefined);};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+function idb(store,mode,fn){return new Promise((res,rej)=>{const t=db.transaction(store,mode);const s=t.objectStore(store);let out;const r=fn(s);if(r&&"onsuccess" in r) r.onsuccess=()=>{out=r.result};t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error);});}
+const dbGet=(s,k)=>idb(s,"readonly",st=>st.get(k));
+const dbAll=(s)=>idb(s,"readonly",st=>st.getAll());
+const dbPut=(s,v,k)=>idb(s,"readwrite",st=>k===undefined?st.put(v):st.put(v,k));
+const dbDel=(s,k)=>idb(s,"readwrite",st=>st.delete(k));
+const dbClear=(s)=>idb(s,"readwrite",st=>st.clear());
+function dbKeys(s){return idb(s,"readonly",st=>st.getAllKeys());}
+
+/* ===================== Zustand ===================== */
+const S = {items:[],catalog:new Map(),prices:new Map(),settings:{...DEFAULT_SETTINGS},meta:{},view:"collection",
+  ui:{q:"",f:{set:"",lang:"",rarity:"",type:"",variant:"",status:"",pmin:"",pmax:""},sort:"value",mode:"grid",binder:"",setOpen:null},review:null};
+async function loadAll(){
+  S.items=await dbAll("items");
+  for(const c of await dbAll("catalog")) S.catalog.set(c.key,c);
+  for(const p of await dbAll("prices")) S.prices.set(p.key,p);
+  S.settings={...DEFAULT_SETTINGS,...(await dbGet("meta","settings")||{})};
+  S.meta.lastBackup=await dbGet("meta","lastBackup");
+  S.meta.valueHistory=await dbGet("meta","valueHistory")||[];
+  try{const ui=JSON.parse(localStorage.getItem("ui")||"{}");Object.assign(S.ui,ui,{f:{...S.ui.f,...(ui.f||{})}});}catch(e){}
+}
+function saveUI(){try{localStorage.setItem("ui",JSON.stringify({sort:S.ui.sort,mode:S.ui.mode}))}catch(e){}}
+async function saveItem(it){it.updatedAt=new Date().toISOString();await dbPut("items",it);const i=S.items.findIndex(x=>x.uid===it.uid);if(i>=0)S.items[i]=it;else S.items.push(it);markDirty();}
+async function deleteItem(uidv){await dbDel("items",uidv);await dbDel("frames",uidv).catch(()=>{});S.items=S.items.filter(x=>x.uid!==uidv);
+  S.meta.tomb=S.meta.tomb||{};S.meta.tomb[uidv]=new Date().toISOString();await dbPut("meta",S.meta.tomb,"tombstones");markDirty();}
+
+/* ===================== Sync zwischen Geräten über GitHub (geheimer Gist) =====================
+   Synchronisiert werden: meine Einträge (items), Löschungen, Preisverlauf, Wertverlauf.
+   Nicht synchronisiert: Katalogdaten/Bilder (lädt jedes Gerät selbst von TCGdex), eigene Fotos/Video-Frames.
+   Zusammenführen: pro Eintrag gewinnt die neuere Änderung (updatedAt); Löschungen als Grabsteine (tombstones). */
+const GIST_DESC="Pokémon-Sammlung Sync (pokemon-register) – bitte nicht löschen";
+const GIST_FILE="sammlung-sync.json";
+const SYNC={token:null,gistId:null,timer:null,busy:false,dirty:false,last:null,deviceId:null,state:"aus",msg:""};
+async function ghFetch(path,opt={}){
+  const r=await fetch("https://api.github.com"+path,{...opt,headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+SYNC.token,"X-GitHub-Api-Version":"2022-11-28",...(opt.body?{"Content-Type":"application/json"}:{})}});
+  if(r.status===401) throw new Error("GitHub-Zugangsschlüssel ungültig oder abgelaufen – bitte neu eintragen.");
+  if(r.status===403||r.status===429) throw new Error("GitHub verweigert den Zugriff (Schlüssel braucht das Recht „gist“) oder es gab zu viele Anfragen.");
+  if(r.status===404) throw new Error("Sync-Datei auf GitHub nicht gefunden.");
+  if(!r.ok) throw new Error("GitHub-Fehler "+r.status);
+  return r.status===204?null:r.json();
+}
+async function syncInit(){
+  SYNC.token=await dbGet("meta","ghToken")||null;SYNC.gistId=await dbGet("meta","gistId")||null;SYNC.last=await dbGet("meta","lastSync")||null;
+  SYNC.deviceId=await dbGet("meta","deviceId");if(!SYNC.deviceId){SYNC.deviceId=uid();await dbPut("meta",SYNC.deviceId,"deviceId");}
+  S.meta.tomb=await dbGet("meta","tombstones")||{};SYNC.state=SYNC.token?"bereit":"aus";
+}
+function syncPayload(){return {format:"pokemon-register-sync",schemaVersion:SCHEMA_VERSION,updatedAt:new Date().toISOString(),device:SYNC.deviceId,
+  items:S.items,tombstones:S.meta.tomb||{},prices:[...S.prices.values()].map(p=>({key:p.key,history:p.history||[]})),valueHistory:S.meta.valueHistory||[]};}
+async function findOrCreateGist(){
+  if(SYNC.gistId) return SYNC.gistId;
+  for(let page=1;page<=10&&!SYNC.gistId;page++){const list=await ghFetch(`/gists?per_page=100&page=${page}`);
+    const g=list.find(g=>g.description===GIST_DESC&&g.files&&g.files[GIST_FILE]);if(g) SYNC.gistId=g.id;if(list.length<100) break;}
+  if(!SYNC.gistId){const g=await ghFetch("/gists",{method:"POST",body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify(syncPayload())}}})});SYNC.gistId=g.id;}
+  await dbPut("meta",SYNC.gistId,"gistId");return SYNC.gistId;
+}
+async function pullRemote(){
+  const g=await ghFetch(`/gists/${SYNC.gistId}`);const f=g.files&&g.files[GIST_FILE];if(!f) return null;
+  let txt=f.content;if(f.truncated){const r=await fetch(f.raw_url);if(!r.ok) throw new Error("Sync-Datei konnte nicht vollständig geladen werden.");txt=await r.text();}
+  try{return JSON.parse(txt);}catch(e){throw new Error("Sync-Datei auf GitHub ist beschädigt.");}
+}
+/** Fremden Stand in den lokalen einarbeiten. Gibt zurück, ob sich lokal etwas geändert hat und ob der lokale Stand Neueres enthält. */
+async function mergeRemote(rem){
+  const res={changed:0,localNewer:false};
+  if(!rem||rem.format!=="pokemon-register-sync"){res.localNewer=true;return res;}
+  const tomb={...(S.meta.tomb||{})};for(const [u,t] of Object.entries(rem.tombstones||{})) if(!tomb[u]||tomb[u]<t) tomb[u]=t;
+  const local=new Map(S.items.map(i=>[i.uid,i]));const remote=new Map((rem.items||[]).map(i=>[i.uid,i]));
+  for(const [u,r] of remote){
+    if(tomb[u]&&tomb[u]>=(r.updatedAt||"")) continue;
+    const l=local.get(u);
+    if(!l||(r.updatedAt||"")>(l.updatedAt||"")){const copy={...r,hasFrame:l?l.hasFrame:false};await dbPut("items",copy);local.set(u,copy);res.changed++;}
+  }
+  for(const [u,t] of Object.entries(tomb)){const l=local.get(u);if(l&&(l.updatedAt||"")<=t){await dbDel("items",u);local.delete(u);res.changed++;}}
+  for(const [u,l] of local){const r=remote.get(u);if(!r||(l.updatedAt||"")>(r.updatedAt||"")) res.localNewer=true;}
+  for(const u of Object.keys(S.meta.tomb||{})) if(!(rem.tombstones||{})[u]) res.localNewer=true;
+  S.items=[...local.values()];S.meta.tomb=tomb;await dbPut("meta",tomb,"tombstones");
+  for(const rp of rem.prices||[]){const p=S.prices.get(rp.key)||{key:rp.key,history:[]};const m=new Map((p.history||[]).map(h=>[h.d,h]));let add=0;
+    for(const h of rp.history||[]) if(!m.has(h.d)){m.set(h.d,h);add++;}
+    if(add){p.history=[...m.values()].sort((a,b)=>a.d.localeCompare(b.d));S.prices.set(rp.key,p);await dbPut("prices",p);}}
+  const vh=new Map((S.meta.valueHistory||[]).map(x=>[x.d,x]));for(const x of rem.valueHistory||[]) if(!vh.has(x.d)) vh.set(x.d,x);
+  S.meta.valueHistory=[...vh.values()].sort((a,b)=>a.d.localeCompare(b.d));await dbPut("meta",S.meta.valueHistory,"valueHistory");
+  return res;
+}
+function setSync(state,msg=""){SYNC.state=state;SYNC.msg=msg;const el=$("#syncState");if(!el) return;
+  const t={aus:"",bereit:"☁ Sync bereit",laeuft:"☁ synchronisiere …",ok:`☁ synchron ${SYNC.last?new Date(SYNC.last).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):""}`,offline:"☁ offline – später",fehler:"⚠ Sync-Fehler"}[state]||"";
+  el.textContent=t;el.title=msg||t;el.classList.toggle("err",state==="fehler");}
+async function syncNow(){
+  if(!SYNC.token||SYNC.busy) return;
+  if(!navigator.onLine){setSync("offline");return;}
+  SYNC.busy=true;setSync("laeuft");
+  try{
+    await findOrCreateGist();
+    let rem;try{rem=await pullRemote();}catch(e){if(String(e.message).includes("nicht gefunden")){SYNC.gistId=null;await dbDel("meta","gistId");await findOrCreateGist();rem=await pullRemote();}else throw e;}
+    const {changed,localNewer}=await mergeRemote(rem);
+    const missing=[...new Set(S.items.map(i=>i.catalogKey))].filter(k=>!S.catalog.has(k));
+    if(missing.length){let err=0;await pool(missing,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"));}catch(e){err++;}},(d,n)=>busy(`Sync: Kartendaten ${d}/${n} …`,d/n));busy(null);}
+    if(localNewer||SYNC.dirty) await ghFetch(`/gists/${SYNC.gistId}`,{method:"PATCH",body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify(syncPayload())}}})});
+    SYNC.dirty=false;SYNC.last=new Date().toISOString();await dbPut("meta",SYNC.last,"lastSync");setSync("ok");
+    if(changed||missing.length){render();if(changed) toast(`Sync: ${changed} Änderungen von einem anderen Gerät übernommen.`,"ok");}
+  }catch(e){setSync("fehler",germanError(e));if(!syncNow.warned){toast(germanError(e),"err");syncNow.warned=true;}}
+  finally{SYNC.busy=false;if(SYNC.dirty&&SYNC.state!=="fehler"){clearTimeout(SYNC.timer);SYNC.timer=setTimeout(syncNow,4000);}}
+}
+function markDirty(){if(!SYNC.token) return;SYNC.dirty=true;clearTimeout(SYNC.timer);SYNC.timer=setTimeout(syncNow,4000);}
+async function syncConnect(token){
+  SYNC.token=token.trim();SYNC.gistId=null;syncNow.warned=false;
+  try{const u=await ghFetch("/user");await dbPut("meta",SYNC.token,"ghToken");await dbDel("meta","gistId");toast(`Mit GitHub verbunden (${u.login}).`,"ok");await syncNow();}
+  catch(e){SYNC.token=await dbGet("meta","ghToken")||null;toast(germanError(e),"err");}
+  render();
+}
+async function syncDisconnect(){SYNC.token=null;SYNC.gistId=null;await dbDel("meta","ghToken");await dbDel("meta","gistId");setSync("aus");toast("Sync auf diesem Gerät getrennt. Die Sammlung bleibt hier und auf GitHub erhalten.");render();}
+async function saveSettings(){await dbPut("meta",S.settings,"settings");applyTheme();}
+function applyTheme(){const st=S.settings.style||"gameboy";if(st==="pokedex")document.documentElement.removeAttribute("data-style");else document.documentElement.setAttribute("data-style",st);
+  const t=S.settings.theme;if(t==="system")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",t);}
+
+/* ===================== API ===================== */
+async function api(path){
+  const r=await fetch(API+path,{headers:{"Accept":"application/json"}});
+  if(r.status===404) throw new Error("HTTP 404");
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  return r.json();
+}
+async function speciesNames(dex){
+  const k="species:"+dex;let v=await dbGet("meta",k);if(v) return v;
+  try{const r=await fetch(`https://pokeapi.co/api/v2/pokemon-species/${dex}`);if(!r.ok) return null;const j=await r.json();
+    v={};for(const n of j.names||[]){const l=n.language.name;if(l==="de")v.de=n.name;if(l==="en")v.en=n.name;if(l==="ja-Hrkt"||l==="ja")v.ja=v.ja||n.name;if(l==="ko")v.ko=n.name;}
+    await dbPut("meta",v,k);return v;}catch(e){return null;}
+}
+async function setDetail(lang,setId,force=false){
+  const k=catKey(lang,setId);let s=await dbGet("sets",k);
+  if(s&&!force) return s;
+  const raw=await api(`/${lang}/sets/${encodeURIComponent(setId)}`);
+  s={key:k,lang,id:raw.id,name:raw.name,abbr:raw.abbreviation?.official||null,serie:raw.serie?.name||null,releaseDate:raw.releaseDate||null,
+     cardCount:raw.cardCount||{},symbol:raw.symbol||null,logo:raw.logo||null,cards:(raw.cards||[]).map(c=>({id:c.id,localId:c.localId,name:c.name,image:c.image||null})),fetchedAt:new Date().toISOString()};
+  await dbPut("sets",s);return s;
+}
+function pickCm(cm){if(!cm) return null;const o={};for(const k of ["updated","idProduct","avg","low","trend","avg1","avg7","avg30","avg-holo","low-holo","trend-holo","avg1-holo","avg7-holo","avg30-holo"]) if(cm[k]!=null) o[k]=cm[k];return o;}
+async function recordPrice(key,raw){
+  const cm=pickCm(raw?.pricing?.cardmarket);const fetched=new Date().toISOString();
+  let p=S.prices.get(key)||{key,history:[]};
+  p.latest=cm;p.fetchedAt=fetched;
+  if(cm){const d=today();const h={d,low:cm.low??null,lowHolo:cm["low-holo"]??null,trend:cm.trend??null,avg30:cm.avg30??null,trendHolo:cm["trend-holo"]??null,avg30Holo:cm["avg30-holo"]??null};
+    p.history=p.history.filter(x=>x.d!==d);p.history.push(h);p.history.sort((a,b)=>a.d.localeCompare(b.d));}
+  S.prices.set(key,p);await dbPut("prices",p);return p;
+}
+function cardText(r){return {abilities:(r.abilities||[]).map(a=>({type:a.type||"",name:a.name||"",effect:a.effect||""})),
+  attacks:(r.attacks||[]).map(a=>({cost:a.cost||[],name:a.name||"",damage:a.damage??"",effect:a.effect||""})),
+  effect:r.effect||null,trainerType:r.trainerType||null};}
+/** Deutsche Ausgabe einer asiatischen Karte finden. Gibt null zurück, wenn nichts eindeutig passt. */
+async function findGermanTwin(raw){
+  if(!raw.dexId?.length||!raw.illustrator) return null;
+  const list=await api(`/de/cards?dexId=eq:${raw.dexId[0]}&illustrator=eq:${encodeURIComponent(raw.illustrator)}`);
+  if(!Array.isArray(list)||!list.length) return null;
+  const det=[];for(const b of list.slice(0,10)){try{det.push(await api(`/de/cards/${encodeURIComponent(b.id)}`));}catch(e){}}
+  const ra=raw.attacks||[];
+  const score=d=>{let s=0;if(d.hp!=null&&d.hp===raw.hp)s+=2;const da=d.attacks||[];if(da.length===ra.length)s+=1;
+    da.forEach((a,i)=>{if(ra[i]&&String(a.damage??"")===String(ra[i].damage??""))s+=.5;if(ra[i]&&(a.cost||[]).length===(ra[i].cost||[]).length)s+=.25;});
+    if((d.abilities||[]).length===(raw.abilities||[]).length)s+=.5;return s;};
+  det.sort((a,b)=>score(b)-score(a));
+  const best=det[0];if(!best||score(best)<3) return null;
+  if(det[1]&&score(det[1])===score(best)&&det[1].name!==best.name) return null; // nicht eindeutig
+  return best;
+}
+/** Deutscher/englischer Name aus Artname + Vorsilben/Endungen der Originalkarte (Notlösung ohne deutsche Ausgabe). */
+function deriveName(orig,species,l){
+  const o=String(orig||"");let n=species;
+  const region=[["ヒスイ","히스이","Hisui","Hisuian"],["ガラル","가라르","Galar","Galarian"],["アローラ","알로라","Alola","Alolan"],["パルデア","팔데아","Paldea","Paldean"]];
+  for(const [ja,ko,de,en] of region) if(o.includes(ja)||o.includes(ko)) n=l==="de"?`${de}-${n}`:`${en} ${n}`;
+  const owners=[["ロケット団の","Team Rocket's","Team Rockets"],["Nの","N's","Ns"],["ホップの","Hop's","Hops"],["ヒビキの","Ethan's","Ethans"],["マリィの","Marnie's","Marnies"],["リーリエの","Lillie's","Lillies"],["シロナの","Cynthia's","Cynthias"]];
+  for(const [ja,en,de] of owners) if(o.startsWith(ja)) n=`${l==="de"?de:en} ${n}`;
+  const suf=(o.match(/(VMAX|VSTAR|V|GX|ex|EX)\s*$/)||[])[1];if(suf) n+=suf==="ex"?"-ex":" "+suf;
+  return n;
+}
+/** Katalogdaten (neu abrufbar) holen und speichern. Meine Daten (items) werden nie angefasst. */
+async function ensureCatalog(lang,id,{refresh=false}={}){
+  const key=catKey(lang,id);
+  if(S.catalog.has(key)&&!refresh) return S.catalog.get(key);
+  const raw=await api(`/${lang}/cards/${encodeURIComponent(id)}`);
+  const names={[lang]:raw.name};let en=null;
+  if(WESTERN.has(lang)){
+    for(const l of ["de","en"]) if(l!==lang){try{const r2=await api(`/${l}/cards/${encodeURIComponent(id)}`);names[l]=r2.name;if(l==="en")en=r2;}catch(e){}}
+  }
+  let speciesApprox=false,deTwin=null;
+  // Asiatische Karten: deutsche Ausgabe derselben Karte suchen (gleiche Pokédex-Nr., Illustrator, KP, Attacken)
+  if(!WESTERN.has(lang)){
+    deTwin=await findGermanTwin(raw).catch(()=>null);
+    if(deTwin){names.de=deTwin.name;try{const e2=await api(`/en/cards/${encodeURIComponent(deTwin.id)}`);names.en=e2.name;}catch(e){}}
+  }
+  if(raw.dexId&&raw.dexId.length&&(!names.de||!names.en)){const sp=await speciesNames(raw.dexId[0]);if(sp){
+    if(!names.de&&sp.de){names.de=deriveName(raw.name,sp.de,"de");speciesApprox=true;}
+    if(!names.en&&sp.en){names.en=deriveName(raw.name,sp.en,"en");speciesApprox=true;}}}
+  let set=null;try{set=await setDetail(lang,raw.set.id);}catch(e){}
+  const src=en||raw;
+  const c={key,lang,id:raw.id,localId:raw.localId,name:raw.name,names,speciesApprox,
+    set:{id:raw.set?.id,name:raw.set?.name||null,abbr:set?.abbr||null,serie:set?.serie||null,releaseDate:set?.releaseDate||null,official:raw.set?.cardCount?.official??set?.cardCount?.official??null,total:raw.set?.cardCount?.total??set?.cardCount?.total??null,symbol:raw.set?.symbol||set?.symbol||null,logo:raw.set?.logo||set?.logo||null},
+    rarity:src.rarity||raw.rarity||null,rarityLocal:raw.rarity||null,category:src.category||raw.category||null,
+    types:src.types||raw.types||[],hp:raw.hp??null,stage:src.stage||raw.stage||null,illustrator:raw.illustrator||null,
+    regulationMark:raw.regulationMark||null,legal:raw.legal||null,variants:raw.variants||null,dexId:raw.dexId||null,
+    text:cardText(raw),
+    deTwin:deTwin?{id:deTwin.id,name:deTwin.name,set:deTwin.set?.name||null,localId:deTwin.localId,official:deTwin.set?.cardCount?.official??null,text:cardText(deTwin)}:null,
+    image:raw.image||null,idProduct:raw.pricing?.cardmarket?.idProduct??raw.thirdParty?.cardmarket??null,fetchedAt:new Date().toISOString()};
+  S.catalog.set(key,c);await dbPut("catalog",c);
+  await recordPrice(key,raw);
+  if(!c.image&&altLangOf(lang)){if(en&&lang!=="en"){c.imageAlt=en.image||null;c.imageAltLang="en";c.altChecked=true;await dbPut("catalog",c);}else await findAltImage(c);}
+  if(refresh){for(const s of ["low","high"]) await dbDel("meta",`imgsrc:${key}:${s}`).catch(()=>{});}
+  resolveImage(c,"low").catch(()=>{});
+  return c;
+}
+
+/* ===================== Bilder-Cache ===================== */
+const imgURLs=new Map();
+async function cacheImage(url){
+  if(imgURLs.has(url)) return imgURLs.get(url);
+  let blob=await dbGet("images",url);
+  if(!blob){if(!navigator.onLine) return null;const r=await fetch(url);if(!r.ok) throw new Error("HTTP "+r.status);blob=await r.blob();await dbPut("images",blob,url);}
+  const u=URL.createObjectURL(blob);imgURLs.set(url,u);return u;
+}
+const io=new IntersectionObserver(ents=>{for(const e of ents) if(e.isIntersecting){io.unobserve(e.target);loadImg(e.target);}},{rootMargin:"300px"});
+async function loadImg(img){
+  const url=img.dataset.src,fb=img.dataset.fb;
+  if(img.dataset.remote==="1"&&url){ // fremde Set-/Kandidatenbilder: nur anzeigen, nicht dauerhaft speichern
+    if(imgURLs.has(url)){img.src=imgURLs.get(url);return;}
+    const b=await dbGet("images",url);if(b){img.src=URL.createObjectURL(b);return;}
+    if(navigator.onLine){img.src=url;img.onerror=()=>{img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));};}
+    return;
+  }
+  const key=img.dataset.key;
+  if(key){const c=S.catalog.get(key);const r=c?await resolveImage(c,img.dataset.size||"low"):null;if(r){img.src=r.url;if(r.src!=="TCGdex")img.title="Bild: "+r.src;return;}}
+  else{try{const u=url?await cacheImage(url):null;if(u){img.src=u;return;}}catch(e){}}
+  if(fb){const f=await frameOf(fb);if(f){img.src=f;img.title="Referenz-Frame aus dem Video (kein API-Bild)";return;}}
+  img.alt="Kein Bild";img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));
+}
+function hydrateImages(root=document){$$("img[data-src],img[data-fb],img[data-key]",root).forEach(i=>io.observe(i));}
+/* Bildquellen-Kette: TCGdex → Limitless TCG → pokemontcg.io (→ Video-Frame in loadImg) */
+const LIM="https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com";
+function ptcgSet(id){if(!id||!/^(sv|swsh|sm|xy|bw)/.test(id)) return null;return id.replace(/^sv0(\d)/,"sv$1").replace(/\.5/,"pt5");}
+/** Verwandte Sprache als Bild-Ersatz: westliche Sprachen → Englisch, asiatische → Japanisch */
+const altLangOf=l=>l==="en"||l==="ja"?null:WESTERN.has(l)?"en":"ja";
+const LANG_NAME={en:"englische",ja:"japanische"};
+async function findAltImage(c){
+  const al=altLangOf(c.lang);if(!al||c.altChecked) return;
+  try{const r=await api(`/${al}/cards/${encodeURIComponent(c.id)}`);c.imageAlt=r.image||null;}catch(e){c.imageAlt=null;}
+  c.imageAltLang=al;c.altChecked=true;S.catalog.set(c.key,c);await dbPut("catalog",c);
+}
+function imageCandidates(c,size="low"){
+  const out=[];if(c.image) out.push({url:`${c.image}/${size}.webp`,src:"TCGdex"});
+  if(c.imageAlt) out.push({url:`${c.imageAlt}/${size}.webp`,src:`TCGdex – ${LANG_NAME[c.imageAltLang]||"andere"} Ausgabe`});
+  const id=String(c.localId||"");if(!id||!c.set?.id) return out;
+  const nums=[...new Set([id,id.replace(/^0+(?=\d)/,"")])];const sz=size==="low"?"SM":"LG";
+  if(c.lang==="ja"||altLangOf(c.lang)==="ja") for(const n of nums) out.push({url:`${LIM}/tpc/${c.set.id}/${c.set.id}_${n}_R_JP_${sz}.png`,src:c.lang==="ja"?"Limitless TCG (JP)":"Limitless TCG – japanische Ausgabe"});
+  if(WESTERN.has(c.lang)){const en=c.lang==="en"?"":" – englische Ausgabe";
+    const ps=ptcgSet(c.set.id);if(ps) for(const n of nums) out.push({url:`https://images.pokemontcg.io/${ps}/${n}${size==="low"?"":"_hires"}.png`,src:"pokemontcg.io"+en});
+    const ab=c.set.abbr;if(ab) for(const n of nums) out.push({url:`${LIM}/tpci/${ab}/${ab}_${n}_R_EN_${sz}.png`,src:"Limitless TCG"+en});}
+  return out;
+}
+async function resolveImage(c,size="low"){
+  const mk=`imgsrc:${c.key}:${size}`;const known=await dbGet("meta",mk);
+  if(known?.url){try{return {url:await cacheImage(known.url),src:known.src};}catch(e){}}
+  if(known?.none&&Date.now()-known.t<7*864e5&&(c.altChecked||!altLangOf(c.lang))) return null;
+  for(let pass=0;pass<2;pass++){
+    for(const cand of imageCandidates(c,size)){try{const u=await cacheImage(cand.url);await dbPut("meta",{url:cand.url,src:cand.src},mk);return {url:u,src:cand.src};}catch(e){}}
+    if(pass===0&&!c.altChecked&&altLangOf(c.lang)&&navigator.onLine) await findAltImage(c);else break;
+  }
+  if(navigator.onLine) await dbPut("meta",{none:true,t:Date.now()},mk);
+  return null;
+}
+const frameCache=new Map();
+async function frameOf(u){if(frameCache.has(u)) return frameCache.get(u);const f=await dbGet("frames",u);frameCache.set(u,f||null);return f||null;}
+function imgTag(c,item,size="low",cls=""){
+  return `<img class="${cls}" alt="${esc(c?.name||"Karte")}" ${c?.key?`data-key="${esc(c.key)}" data-size="${size}"`:""} ${item?.hasFrame?`data-fb="${esc(item.uid)}"`:""} loading="lazy">`;
+}
+
+/* ===================== Ableitungen ===================== */
+function rarityKey(r){return norm(r).replace(/\s+/g," ").trim();}
+function raritySymbol(r){
+  const k=rarityKey(r);
+  if(!k||k==="none"||k==="keine") return {s:"–",gold:false};
+  if(k.includes("hyper")) return {s:"★★★",gold:true};
+  if(k.includes("special illustration")||k.includes("besondere")) return {s:"★★",gold:true};
+  if(k.includes("illustration")) return {s:"★",gold:true};
+  if(k.includes("ultra")) return {s:"★★",gold:false};
+  if(k.includes("double")||k.includes("doppel")) return {s:"★★",gold:false};
+  if(k.includes("ace")) return {s:"ACE",gold:false};
+  if(k.includes("promo")) return {s:"PROMO",gold:false};
+  if(k==="common"||k==="häufig") return {s:"●",gold:false};
+  if(k==="uncommon"||k.includes("nicht so")) return {s:"◆",gold:false};
+  return {s:"★",gold:false};
+}
+function rarityHTML(r){const x=raritySymbol(r);return `<span class="rar ${x.gold?"gold":""}" title="${esc(r||"Seltenheit unbekannt")}">${x.s}</span>`;}
+function typeKey(c){const t=(c?.types||[])[0];return t?TYPE_ALIASES[norm(t)]||null:null;}
+function categoryDE(c){const k=norm(c?.category);if(!k) return "unbekannt";if(k.startsWith("pok")) return "Pokémon";if(k.startsWith("trainer")) return "Trainer";if(k.startsWith("energ")) return "Energie";return c.category;}
+function defaultVariant(c){
+  const v=c?.variants;
+  if(v){if(v.firstEdition&&!v.normal&&!v.holo&&!v.reverse) return "first";if(v.holo&&!v.normal) return "holo";if(v.normal) return "normal";if(v.reverse) return "reverse";if(v.wPromo) return "promo";}
+  return /illustration|ultra|hyper|double|special|secret|holo/i.test(c?.rarity||"")?"holo":"normal";
+}
+function isRefPrice(item){const l=LANG[item.lang];return !!(l&&item.catalogLang&&item.catalogLang!==l.api);}
+function priceInfo(item){
+  const c=S.catalog.get(item.catalogKey);const p=S.prices.get(item.catalogKey);const cm=p?.latest;
+  const holo=item.variant==="reverse"||(item.variant==="holo"&&c?.variants?.normal);
+  const trend=cm?(holo?cm["trend-holo"]:cm.trend):null, avg30=cm?(holo?cm["avg30-holo"]:cm.avg30):null, low=cm?(holo?cm["low-holo"]:cm.low):null;
+  // Feste Regel: 1) NM-Check (günstigstes NM-Angebot in der Kartensprache) 2) sonst Cardmarket-Ab-Preis als vorsichtige Schätzung
+  // 3) nur wenn kein Ab-Preis existiert: Trend bzw. Ø30. Trend/Ø30 sonst nur zur Info.
+  const api=(low??trend??avg30)??null;const apiKind=low!=null?"Ab-Preis":trend!=null?"Trend":"Ø 30 Tage";
+  const ref=isRefPrice(item);
+  let v=item.manualPrice!=null&&item.manualPrice!==""?Number(item.manualPrice):api;
+  if(item.manualPrice==null&&ref&&!S.settings.includeRefPrices) v=null;
+  const manual=item.manualPrice!=null&&item.manualPrice!=="";
+  const nm=manual&&item.nmCheck&&item.nmCheck.v===Number(item.manualPrice);
+  return {v,trend:trend??null,avg30:avg30??null,low:low??null,apiKind,src:nm?"NM-Check":manual?"manuell":(api!=null?"API":null),date:nm?item.nmCheck.d:(cm?.updated||p?.fetchedAt||null),apiDate:cm?.updated||p?.fetchedAt||null,ref:manual?false:ref,holoField:holo};
+}
+const unitValue=it=>priceInfo(it).v;
+const totalValue=it=>{const v=unitValue(it);return v==null?null:v*(it.qty||1);};
+/** Optimistischer Wert: Cardmarket-Ø 30 Tage (alle Sprachen/Zustände), sonst Trend, sonst der realistische Wert */
+const optUnit=it=>{const p=priceInfo(it);return p.avg30??p.trend??p.v;};
+const optTotal=it=>{const v=optUnit(it);return v==null?null:v*(it.qty||1);};
+const sumReal=list=>list.reduce((s,i)=>s+(totalValue(i)||0),0);
+const sumOpt=list=>list.reduce((s,i)=>s+(optTotal(i)||0),0);
+const owned=()=>S.items.filter(i=>i.status!=="wish");
+function dupInfo(){const m=new Map();for(const it of owned()){const k=it.catalogKey+"|"+it.lang;m.set(k,(m.get(k)||0)+(it.qty||1));}return m;}
+const dName=(it,c)=>(it?.printedName&&isRefPrice(it)?it.printedName:c?.name)||"unbekannt";
+/** Deutscher Name, falls er sich vom angezeigten Namen unterscheidet (für asiatische/fremdsprachige Karten). */
+const deName=(it,c)=>{const d=c?.names?.de;return d&&norm(d)!==norm(dName(it,c))?d:"";};
+const COST_DE=t=>TYPE_DE[TYPE_ALIASES[norm(t)]]||t;
+function textHTML(t){
+  if(!t||(!t.abilities?.length&&!t.attacks?.length&&!t.effect)) return `<p class="small muted">Kein Kartentext in der API.</p>`;
+  return `${(t.abilities||[]).map(a=>`<div style="margin:6px 0"><span class="badge warn">${esc(a.type||"Fähigkeit")}</span> <strong>${esc(a.name)}</strong><div class="small">${esc(a.effect)}</div></div>`).join("")}
+  ${(t.attacks||[]).map(a=>`<div style="margin:6px 0"><span class="small muted">${esc((a.cost||[]).map(COST_DE).join(", "))}</span> <strong>${esc(a.name)}</strong>${a.damage!==""?` <span class="price">${esc(a.damage)}</span>`:""}${a.effect?`<div class="small">${esc(a.effect)}</div>`:""}</div>`).join("")}
+  ${t.effect?`<div class="small">${esc(t.effect)}</div>`:""}`;
+}
+function hay(it){const c=S.catalog.get(it.catalogKey)||{};return norm([it.printedName,c.name,...Object.values(c.names||{}),c.set?.name,c.set?.abbr,c.set?.id,c.localId,it.notes,it.location?.binder].join(" "));}
+function cmURL(it){
+  const c=S.catalog.get(it.catalogKey);const l=LANG[it.lang];const id=c?.idProduct;
+  const name=encodeURIComponent(c?.names?.en||c?.name||"");
+  if(id&&!isRefPrice(it)) return S.settings.cmTemplate.replace("{idProduct}",id).replace("{langId}",l?.cm??"").replace("{reverse}",it.variant==="reverse"?"&isReverseHolo=Y":"").replace("{name}",name);
+  return S.settings.cmSearchTemplate.replace("{name}",name).replace("{idProduct}",id||"").replace("{langId}",l?.cm??"").replace("{reverse}","");
+}
+async function recordValueHistory(){
+  const o=owned();const tot=sumReal(o),opt=sumOpt(o);const d=today();
+  S.meta.valueHistory=(S.meta.valueHistory||[]).filter(x=>x.d!==d);S.meta.valueHistory.push({d,value:Math.round(tot*100)/100,opt:Math.round(opt*100)/100});markDirty();
+  await dbPut("meta",S.meta.valueHistory,"valueHistory");
+}
+function sparkline(points,w=220,h=44){
+  const pts=points.filter(p=>p.v!=null);
+  if(pts.length<2) return `<span class="muted small">${pts.length?"Verlauf ab dem nächsten Preis-Update":"noch keine Preisdaten"}</span>`;
+  const xs=pts.map((p,i)=>i),ys=pts.map(p=>p.v);const mn=Math.min(...ys),mx=Math.max(...ys);const pad=4;
+  const X=i=>pad+(w-2*pad)*i/(pts.length-1),Y=v=>h-pad-(h-2*pad)*(mx===mn?.5:(v-mn)/(mx-mn));
+  const d=pts.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join("");
+  const dots=pts.map((p,i)=>`<circle cx="${X(i)}" cy="${Y(p.v)}" r="6" fill="transparent"><title>${esc(fmtDate(p.d))}: ${esc(fmtEur(p.v))}</title></circle>`).join("");
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Preisverlauf"><path d="${d}" fill="none" stroke="var(--bar)" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(pts.length-1)}" cy="${Y(pts.at(-1).v)}" r="4" fill="var(--bar)" stroke="var(--surface)" stroke-width="2"/>${dots}</svg>`;
+}
+function itemHistory(it){const p=S.prices.get(it.catalogKey);const holo=priceInfo(it).holoField;return (p?.history||[]).map(h=>({d:h.d,v:holo?(h.lowHolo??h.trendHolo??h.avg30Holo):(h.low??h.trend??h.avg30)}));}
+
+/* ===================== Navigation ===================== */
+$("#nav").addEventListener("click",e=>{const b=e.target.closest("button[data-v]");if(!b) return;show(b.dataset.v);});
+function show(v){S.view=v;$$("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));render();window.scrollTo(0,0);}
+function render(){
+  const m=$("#main");
+  const views={collection:viewCollection,dashboard:viewDashboard,check:viewCheck,sets:viewSets,binder:viewBinder,import:viewImport,backup:viewBackup};
+  m.innerHTML=backupBanner()+views[S.view]();
+  bindView();hydrateImages(m);
+}
+function backupBanner(){
+  if(!S.items.length) return "";
+  const last=S.meta.lastBackup;const days=last?Math.floor((Date.now()-new Date(last))/864e5):null;
+  if(days!=null&&days<S.settings.backupDays) return "";
+  return `<div class="banner"><span>${last?`Letztes Backup vor ${days} Tagen.`:"Noch kein Backup erstellt."} Daten liegen nur in diesem Browser.</span><button class="btn sm" data-act="export-json">Jetzt sichern</button></div>`;
+}
+
+/* ===================== Ansicht: Sammlung ===================== */
+function filtered(){
+  const f=S.ui.f,q=norm(S.ui.q).trim();const dups=dupInfo();
+  let list=S.items.filter(it=>{
+    const c=S.catalog.get(it.catalogKey)||{};
+    if(q&&!q.split(/\s+/).every(t=>hay(it).includes(t))) return false;
+    if(f.set&&c.set?.name!==f.set) return false;
+    if(f.lang&&it.lang!==f.lang) return false;
+    if(f.rarity&&(c.rarity||"unbekannt")!==f.rarity) return false;
+    if(f.type&&typeKey(c)!==f.type) return false;
+    if(f.variant&&it.variant!==f.variant) return false;
+    if(f.status==="dup"){if((dups.get(it.catalogKey+"|"+it.lang)||0)<2) return false;}
+    else if(f.status&&it.status!==f.status) return false;
+    const v=unitValue(it);
+    if(f.pmin!==""&&(v==null||v<Number(f.pmin))) return false;
+    if(f.pmax!==""&&(v==null||v>Number(f.pmax))) return false;
+    return true;});
+  const s=S.ui.sort;
+  const setSort=(a,b)=>{const ca=S.catalog.get(a.catalogKey)||{},cb=S.catalog.get(b.catalogKey)||{};return (ca.set?.releaseDate||"").localeCompare(cb.set?.releaseDate||"")||(ca.set?.name||"").localeCompare(cb.set?.name||"")||String(ca.localId).localeCompare(String(cb.localId),"de",{numeric:true});};
+  const sorts={value:(a,b)=>(totalValue(b)??-1)-(totalValue(a)??-1),set:setSort,name:(a,b)=>(S.catalog.get(a.catalogKey)?.name||"").localeCompare(S.catalog.get(b.catalogKey)?.name||"","de"),added:(a,b)=>(b.addedAt||"").localeCompare(a.addedAt||"")};
+  return list.sort(sorts[s]||sorts.value);
+}
+function opts(values,sel,labelFn=x=>x){return values.map(v=>`<option value="${esc(v)}" ${v===sel?"selected":""}>${esc(labelFn(v))}</option>`).join("");}
+function viewCollection(){
+  if(!S.items.length) return `<div class="panel empty"><h2>Noch keine Karten</h2><p>Importiere die Datei aus der Video-Pipeline oder füge Karten von Hand hinzu.</p><div class="row" style="justify-content:center"><button class="btn pri" data-go="import">Import öffnen</button><button class="btn" data-act="add">Karte hinzufügen</button></div></div>`;
+  const f=S.ui.f;const sets=[...new Set([...S.catalog.values()].map(c=>c.set?.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"de"));
+  const rar=[...new Set(S.items.map(i=>S.catalog.get(i.catalogKey)?.rarity||"unbekannt"))].sort();
+  const langs=[...new Set(S.items.map(i=>i.lang))];
+  const types=[...new Set(S.items.map(i=>typeKey(S.catalog.get(i.catalogKey))).filter(Boolean))];
+  const list=filtered();const dups=dupInfo();
+  const sum=list.filter(i=>i.status!=="wish").reduce((s,i)=>s+(totalValue(i)||0),0);
+  let body;
+  if(!list.length) body=`<div class="panel empty">Keine Karte passt zu Suche und Filtern.</div>`;
+  else if(S.ui.mode==="grid") body=`<div class="grid">${list.map(it=>tileHTML(it,dups)).join("")}</div>`;
+  else body=`<div class="tablewrap"><table><thead><tr><th></th><th>Name</th><th>Set</th><th>Nr.</th><th>Seltenheit</th><th>Sprache</th><th>Variante</th><th>Zustand</th><th class="num">Anz.</th><th class="num">Preis</th><th class="num">Wert</th><th>Status</th></tr></thead><tbody>${list.map(it=>{const c=S.catalog.get(it.catalogKey)||{};const pi=priceInfo(it);return `<tr class="click" data-open="${it.uid}"><td>${imgTag(c,it,"low","thumb")}</td><td>${esc(dName(it,c))}${deName(it,c)?`<br><span class="small muted">${esc(deName(it,c))}</span>`:""}${(dups.get(it.catalogKey+"|"+it.lang)||0)>1?' <span class="badge warn">doppelt</span>':""}</td><td>${esc(c.set?.abbr||c.set?.name||"")}</td><td>${esc(c.localId||"")}${c.set?.official?"/"+c.set.official:""}</td><td>${rarityHTML(c.rarity)} <span class="small muted">${esc(c.rarity||"unbekannt")}</span></td><td>${flag(it.lang)}</td><td>${esc(VARIANTS[it.variant]||it.variant)}</td><td>${esc(it.condition)}</td><td class="num">${it.qty}</td><td class="num">${fmtEur(pi.v)}${pi.ref?" <span class='badge warn' title='Preis der Referenzausgabe'>Ref</span>":""}</td><td class="num">${fmtEur(totalValue(it))}</td><td>${esc(STATUS[it.status])}</td></tr>`}).join("")}</tbody></table></div>`;
+  return `
+  <div class="toolbar">
+    <input type="search" id="q" class="grow" placeholder="Suche: Name (deutsch/englisch/Kartensprache), Set, Nummer …" value="${esc(S.ui.q)}" style="min-width:220px">
+    <select id="sort" title="Sortierung">${opts(["value","set","name","added"],S.ui.sort,x=>({value:"Wert",set:"Set & Nummer",name:"Name",added:"Zuletzt hinzugefügt"})[x])}</select>
+    <button class="btn" data-act="mode">${S.ui.mode==="grid"?"Tabelle":"Kacheln"}</button>
+    <button class="btn" data-act="add">+ Karte</button>
+    <button class="btn pri" data-act="update-prices">Alle Preise aktualisieren</button>
+  </div>
+  <div class="filters">
+    <select data-f="set"><option value="">Alle Sets</option>${opts(sets,f.set)}</select>
+    <select data-f="lang"><option value="">Alle Sprachen</option>${opts(langs,f.lang,x=>LANG[x]?.label||x)}</select>
+    <select data-f="rarity"><option value="">Alle Seltenheiten</option>${opts(rar,f.rarity)}</select>
+    <select data-f="type"><option value="">Alle Typen</option>${opts(types,f.type,x=>TYPE_DE[x]||x)}</select>
+    <select data-f="variant"><option value="">Alle Varianten</option>${opts(Object.keys(VARIANTS),f.variant,x=>VARIANTS[x])}</select>
+    <select data-f="status"><option value="">Alle Status</option>${opts([...Object.keys(STATUS),"dup"],f.status,x=>STATUS[x]||"Nur doppelte")}</select>
+    <input type="number" data-f="pmin" placeholder="Preis ab €" min="0" step="0.5" value="${esc(f.pmin)}">
+    <input type="number" data-f="pmax" placeholder="Preis bis €" min="0" step="0.5" value="${esc(f.pmax)}">
+  </div>
+  <p class="small muted">${list.length} Einträge · ${list.reduce((s,i)=>s+(i.status!=="wish"?i.qty||1:0),0)} Karten · Wert ${fmtEur(sum)} <span title="Optimistisch: Cardmarket-Durchschnitt der letzten 30 Tage">(optimistisch ${fmtEur(sumOpt(list.filter(i=>i.status!=="wish")))})</span> <button class="btn sm" data-act="reset-filters">Filter zurücksetzen</button></p>
+  ${body}`;
+}
+function tileHTML(it,dups){
+  const c=S.catalog.get(it.catalogKey)||{};const pi=priceInfo(it);const tk=typeKey(c);
+  const dup=(dups.get(it.catalogKey+"|"+it.lang)||0)>1;
+  const rs=raritySymbol(c.rarity);const fx=[rs.gold?"gold":"",(rs.gold||["holo","reverse"].includes(it.variant)||rs.s.includes("★★"))?"foil":""].join(" ");
+  return `<div class="tile ${fx}" data-open="${it.uid}" style="${tk?`--type:${TYPE_COLORS[tk]}`:""}">
+    <div class="badges"><span class="badge">${flag(it.lang)}</span><span>${dup?'<span class="badge warn">doppelt</span> ':""}${it.qty>1?`<span class="badge q">×${it.qty}</span>`:""}${it.status==="wish"?'<span class="badge">Wunsch</span>':""}</span></div>
+    <div class="img">${imgTag(c,it)}</div>
+    <div class="meta"><div class="nm" title="${esc(dName(it,c))}">${esc(dName(it,c))}</div>${deName(it,c)?`<div class="sub" style="color:var(--ink2)">${esc(deName(it,c))}</div>`:""}
+      <div class="sub">${esc(c.set?.abbr||c.set?.name||"Set unbekannt")} · ${esc(c.localId||"?")}${c.set?.official?"/"+c.set.official:""} ${rarityHTML(c.rarity)}</div>
+      <div class="pr"><span class="price" title="${esc(pi.src==="NM-Check"?"Günstigster NM-Preis auf Cardmarket, geprüft am "+fmtDate(pi.date):pi.src==="API"?`Schätzung: Cardmarket-${pi.apiKind} (alle Sprachen/Zustände) – für den echten Wert Preischeck machen`:"")}">${pi.src==="NM-Check"?"NM ":pi.src==="API"?"≈ ":""}${fmtEur(pi.v)}</span><span class="small muted">${esc(VARIANTS[it.variant]||"")}${pi.src==="manuell"?" · manuell":pi.ref?" · Ref":""}</span></div></div></div>`;
+}
+
+/* ===================== Ansicht: Dashboard ===================== */
+function barsHTML(rows,fmt=v=>v){if(!rows.length) return `<p class="muted small">keine Daten</p>`;const mx=Math.max(...rows.map(r=>r.v))||1;
+  return `<div class="bars">${rows.map(r=>`<div class="barrow" title="${esc(r.l)}: ${esc(fmt(r.v))}"><span class="lbl">${esc(r.l)}</span><div class="track"><div class="fill" style="width:${(r.v/mx*100).toFixed(1)}%"></div></div><span class="small">${esc(fmt(r.v))}</span></div>`).join("")}</div>`;}
+function groupSum(list,keyFn,valFn){const m=new Map();for(const i of list){const k=keyFn(i);m.set(k,(m.get(k)||0)+valFn(i));}return [...m].map(([l,v])=>({l,v})).sort((a,b)=>b.v-a.v);}
+function viewDashboard(){
+  const o=owned();if(!o.length) return `<div class="panel empty">Noch keine Karten in der Sammlung.</div>`;
+  const cards=o.reduce((s,i)=>s+(i.qty||1),0);const val=o.reduce((s,i)=>s+(totalValue(i)||0),0);
+  const unknown=o.filter(i=>unitValue(i)==null).length;
+  const buy=o.reduce((s,i)=>s+(Number(i.purchase?.price)||0)*(i.qty||1),0);
+  const buyVal=o.filter(i=>Number(i.purchase?.price)).reduce((s,i)=>s+(totalValue(i)||0),0);
+  const lastUpd=[...S.prices.values()].map(p=>p.fetchedAt).sort().at(-1);
+  const top=[...o].sort((a,b)=>(unitValue(b)??-1)-(unitValue(a)??-1)).slice(0,10);
+  const bySet=groupSum(o,i=>S.catalog.get(i.catalogKey)?.set?.name||"unbekannt",i=>totalValue(i)||0).slice(0,15);
+  const byRar=groupSum(o,i=>S.catalog.get(i.catalogKey)?.rarity||"unbekannt",i=>i.qty||1);
+  const byLang=groupSum(o,i=>LANG[i.lang]?.label||i.lang,i=>i.qty||1);
+  const vh=(S.meta.valueHistory||[]).map(x=>({d:x.d,v:x.value}));
+  return `<div class="stats">
+    <div class="panel stat"><div class="v">${cards}</div><div class="l">Karten (${o.length} Einträge)</div></div>
+    <div class="panel stat"><div class="v">${fmtEur(val)}</div><div class="l">Wert realistisch (NM-Check, sonst Ab-Preis) · ${o.filter(i=>priceInfo(i).src==="NM-Check").length} von ${o.length} geprüft</div></div>
+    <div class="panel stat"><div class="v">${fmtEur(sumOpt(o))}</div><div class="l">Wert optimistisch (Cardmarket Ø 30 Tage, alle Sprachen/Zustände)</div></div>
+    <div class="panel stat"><div class="v">${unknown}</div><div class="l">Einträge ohne Preis</div></div>
+    <div class="panel stat"><div class="v">${buy?fmtEur(buyVal-buy):"–"}</div><div class="l">Gewinn/Verlust (nur Karten mit Kaufpreis)</div></div>
+    <div class="panel stat"><div class="v" style="font-size:18px">${lastUpd?fmtDate(lastUpd):"nie"}</div><div class="l">Letzte Preisabfrage</div></div>
+  </div>
+  <div class="dash">
+    <div class="panel"><h3 style="margin-top:0">Gesamtwert über die Zeit</h3><div class="small muted">realistisch</div>${sparkline(vh,320,60)}
+      <div class="small muted" style="margin-top:6px">optimistisch (Ø 30 Tage)</div>${sparkline((S.meta.valueHistory||[]).map(x=>({d:x.d,v:x.opt??null})),320,60)}<p class="small muted">Ein Punkt pro Tag mit Preis-Update.</p></div>
+    <div class="panel"><h3 style="margin-top:0">Top 10 wertvollste Karten</h3><div class="toplist">${top.map((it,i)=>{const c=S.catalog.get(it.catalogKey)||{};return `<div class="it" data-open="${it.uid}"><span class="muted small" style="width:18px">${i+1}</span>${imgTag(c,it,"low","thumb")}<span class="grow">${esc(dName(it,c))}<br><span class="small muted">${esc(c.set?.abbr||c.set?.name||"")} ${esc(c.localId)} · ${esc(it.lang)}</span></span><span class="price">${fmtEur(unitValue(it))}</span></div>`}).join("")}</div></div>
+    <div class="panel"><h3 style="margin-top:0">Wert nach Set</h3>${barsHTML(bySet,fmtEur)}</div>
+    <div class="panel"><h3 style="margin-top:0">Seltenheiten (Anzahl)</h3>${barsHTML(byRar)}</div>
+    <div class="panel"><h3 style="margin-top:0">Sprachen (Anzahl)</h3>${barsHTML(byLang)}</div>
+  </div>`;
+}
+
+/* ===================== Ansicht: Cardmarket-NM-Preischeck ===================== */
+// Gruppe = gleiche Karte, gleiche Sprache, gleiche Variante → ein Preis für alle Exemplare
+const groupKey=it=>`${it.catalogKey}|${it.lang}|${it.variant}`;
+function checkGroups(){const m=new Map();for(const it of owned()){const k=groupKey(it);if(!m.has(k))m.set(k,[]);m.get(k).push(it);}return m;}
+function apiUnit(it){const p=priceInfo({...it,manualPrice:null});return p.v;}
+function lastCheck(items){return items.map(i=>i.nmCheck).filter(Boolean).sort((a,b)=>(b.d||"").localeCompare(a.d||""))[0]||null;}
+function buildQueue(mode,minVal,days){
+  const out=[];const now=Date.now();
+  for(const [k,items] of checkGroups()){
+    const lc=lastCheck(items);const age=lc?(now-new Date(lc.d))/864e5:Infinity;
+    if(mode==="missing"&&lc) continue;
+    if(mode==="stale"&&age<days) continue;
+    const v=apiUnit(items[0]);if(minVal&&(v??0)<minVal&&!(mode==="missing"&&v==null)) continue;
+    out.push({k,v:v??-1});
+  }
+  return out.sort((a,b)=>b.v-a.v).map(x=>x.k);
+}
+function cmCheckURL(it){
+  const c=S.catalog.get(it.catalogKey);const l=LANG[it.lang];const id=c?.idProduct;const name=encodeURIComponent(c?.names?.en||c?.name||"");
+  if(id) return S.settings.cmTemplate.replace("{idProduct}",id).replace("{langId}",l?.cm??"").replace("{reverse}",it.variant==="reverse"?"&isReverseHolo=Y":"").replace("{name}",name);
+  return S.settings.cmSearchTemplate.replace("{name}",name).replace("{idProduct}","").replace("{langId}",l?.cm??"").replace("{reverse}","");
+}
+function openCM(url){const w=window.open(url,"cardmarket");if(!w) toast("Der Browser hat das Öffnen blockiert – bitte Pop-ups für diese Seite erlauben oder den Button anklicken.","err");}
+function viewCheck(){
+  const C=S.check;
+  if(!C){
+    const g=checkGroups();const all=g.size;const days=S.settings.nmMaxAge;
+    const missing=buildQueue("missing",0,days).length,stale=buildQueue("stale",0,days).length;
+    const checked=[...g.values()].filter(items=>lastCheck(items)).length;
+    return `<div class="dash"><div class="panel"><h3 style="margin-top:0">Cardmarket-NM-Preischeck</h3>
+      <p class="small">Die App zeigt dir Karte für Karte und öffnet Cardmarket bereits gefiltert auf <strong>Kartensprache</strong> und <strong>mindestens Near Mint</strong>. Trag den günstigsten Angebotspreis ein und drück <strong>Enter</strong>: gespeichert, nächste Karte, Cardmarket springt im selben Tab weiter.</p>
+      <div class="form"><label>Welche Karten?<select id="ckMode">
+        <option value="missing">noch nie geprüft (${missing})</option><option value="stale">älter als ${days} Tage oder nie (${stale})</option><option value="all">alle (${all})</option></select></label>
+        <label>nur ab API-Wert € (0 = alle)<input type="number" id="ckMin" min="0" step="0.5" value="${S.ui.ckMin??0}"></label>
+        <label>Cardmarket automatisch öffnen<select id="ckAuto"><option value="1">ja</option><option value="0" ${S.ui.ckAuto===false?"selected":""}>nein</option></select></label></div>
+      <div class="row" style="margin-top:12px"><button class="btn pri" data-act="check-start">Preischeck starten</button><span class="small muted">${checked} von ${all} Karten haben einen NM-Preis.</span></div></div>
+      <div class="panel"><h3 style="margin-top:0">So geht's</h3><ol class="small" style="padding-left:18px;margin:0">
+        <li>Beim ersten Mal Pop-ups für diese Seite erlauben.</li><li>Auf Cardmarket steht das günstigste Angebot oben. Prüfe kurz, ob Sprache und Zustand im Filter stimmen.</li>
+        <li>Preis eintippen (Komma oder Punkt), <strong>Enter</strong>. Kein passendes Angebot: <strong>„Kein NM-Angebot“</strong>. Überspringen: <strong>Esc</strong>.</li>
+        <li>Doppelte Exemplare derselben Karte, Sprache und Variante bekommen automatisch denselben Preis.</li></ol>
+        <p class="small muted">Stimmt der Filter auf Cardmarket nicht, lässt sich die Link-Vorlage unter Backup &amp; Einstellungen anpassen.</p></div></div>`;
+  }
+  const k=C.queue[C.i];if(!k) return `<div class="panel empty"><h2>Fertig!</h2><p>${C.saved} Preise gespeichert, ${C.none} ohne NM-Angebot, ${C.skipped} übersprungen.</p><button class="btn pri" data-act="check-end">Zur Übersicht</button></div>`;
+  const items=checkGroups().get(k)||[];const it=items[0];if(!it){C.i++;return viewCheck();}
+  const c=S.catalog.get(it.catalogKey)||{};const api=apiUnit(it);const lc=lastCheck(items);const qty=items.reduce((s,i)=>s+(i.qty||1),0);
+  return `<div class="row" style="margin-bottom:10px"><button class="btn" data-act="check-end">Beenden</button><div class="prog grow"><div style="width:${(C.i/C.queue.length*100).toFixed(1)}%"></div></div><strong>${C.i+1} / ${C.queue.length}</strong></div>
+   <div class="panel"><div class="detail checkview"><div><div class="img" style="border-radius:12px">${imgTag(c,it,"high")}</div></div>
+   <div><h2 style="margin:0">${esc(dName(it,c))}${deName(it,c)?` <span style="font-weight:500;color:var(--ink2)">· ${esc(deName(it,c))}</span>`:""}</h2>
+    <p class="muted">${esc(c.set?.name||"")} · ${esc(c.localId||"")}${c.set?.official?"/"+c.set.official:""} · ${rarityHTML(c.rarity)} ${esc(c.rarity||"")}</p>
+    <div class="row" style="margin:6px 0 14px"><span class="badge" style="font-size:14px">${flag(it.lang,false)} ${esc(LANG[it.lang]?.label||it.lang)}</span><span class="badge" style="font-size:14px">${esc(VARIANTS[it.variant])}</span><span class="badge" style="font-size:14px">Near Mint</span>${qty>1?`<span class="badge q" style="font-size:14px">×${qty}</span>`:""}</div>
+    <dl class="kv"><dt>API-Richtwert</dt><dd>${fmtEur(api)} <span class="small muted">(Trend, alle Sprachen/Zustände)</span></dd>
+     <dt>Letzter NM-Check</dt><dd>${lc?(lc.noOffer?`kein Angebot (${fmtDate(lc.d)})`:`${fmtEur(lc.v)} am ${fmtDate(lc.d)}`):"noch nie"}</dd></dl>
+    ${!c.idProduct?`<p class="small banner">Für diese Karte kennt die API keine Cardmarket-Produkt-ID – es öffnet sich die Cardmarket-Suche.</p>`:""}
+    ${isRefPrice(it)?`<p class="small banner">${esc(LANG[it.lang]?.label)}e Karte: verlinkt ist das Produkt der ${esc(c.lang.toUpperCase())}-Ausgabe mit Sprachfilter ${esc(LANG[it.lang]?.label)}. Findest du dort nichts, über die Suche probieren.</p>`:""}
+    <form id="ckForm" class="row" style="margin-top:14px" autocomplete="off">
+      <button type="button" class="btn" data-act="check-open">Cardmarket öffnen ↗</button>
+      <input type="text" inputmode="decimal" id="ckPrice" placeholder="günstigster NM-Preis €" style="width:190px;font-size:18px" value="">
+      <button class="btn pri" type="submit">Speichern &amp; weiter ⏎</button></form>
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="check-back" ${C.i?"":"disabled"}>← Zurück</button><button class="btn" data-act="check-none">Kein NM-Angebot</button><button class="btn" data-act="check-skip">Überspringen (Esc)</button><a class="small" href="${esc(S.settings.cmSearchTemplate.replace("{name}",encodeURIComponent(c.names?.en||c.name||"")).replace(/\{\w+\}/g,""))}" target="cardmarket">Cardmarket-Suche</a></div>
+   </div></div></div>`;
+}
+async function checkSave(kind){
+  const C=S.check;const k=C.queue[C.i];const items=checkGroups().get(k)||[];const d=today();
+  if(kind==="price"){
+    const raw=($("#ckPrice")?.value||"").trim().replace(/\s|€/g,"").replace(",",".");const v=Number(raw);
+    if(!raw||!isFinite(v)||v<0){toast("Bitte einen Preis eingeben, z. B. 3,50 – oder „Kein NM-Angebot“ bzw. Esc.","err");$("#ckPrice")?.focus();return;}
+    for(const it of items){it.manualPrice=Math.round(v*100)/100;it.nmCheck={v:it.manualPrice,d,lang:it.lang};
+      it.nmHistory=(it.nmHistory||[]).filter(h=>h.d!==d);it.nmHistory.push({d,v:it.manualPrice});await saveItem(it);}
+    C.saved++;
+  }else if(kind==="none"){
+    for(const it of items){if(it.nmCheck&&it.manualPrice===it.nmCheck.v) it.manualPrice=null;it.nmCheck={v:null,d,noOffer:true,lang:it.lang};await saveItem(it);}
+    C.none++;
+  }else C.skipped++;
+  C.i++;nextCheck();
+}
+function nextCheck(){const C=S.check;render();
+  const k=C.queue[C.i];if(k&&C.auto){const it=(checkGroups().get(k)||[])[0];if(it) openCM(cmCheckURL(it));}
+  setTimeout(()=>$("#ckPrice")?.focus(),50);}
+
+/* ===================== Ansicht: Sets ===================== */
+function viewSets(){
+  const m=new Map();
+  for(const it of S.items){const c=S.catalog.get(it.catalogKey);if(!c?.set?.id) continue;const k=catKey(c.lang,c.set.id);
+    if(!m.has(k)) m.set(k,{key:k,lang:c.lang,id:c.set.id,name:c.set.name,abbr:c.set.abbr,logo:c.set.logo,symbol:c.set.symbol,official:c.set.official,total:c.set.total,release:c.set.releaseDate,owned:new Set(),wish:new Set()});
+    (it.status==="wish"?m.get(k).wish:m.get(k).owned).add(c.localId);}
+  const list=[...m.values()].sort((a,b)=>(b.release||"").localeCompare(a.release||""));
+  if(S.ui.setOpen) return setDetailView();
+  if(!list.length) return `<div class="panel empty">Noch keine Sets.</div>`;
+  return `<p class="muted small">Fortschritt je Set (Sprache der Katalogdaten). Klick öffnet alle Karten des Sets; fehlende erscheinen grau und lassen sich auf die Wunschliste setzen.</p>
+  <div class="dash">${list.map(s=>{const tot=s.total||s.official||0;const n=s.owned.size;return `<div class="panel" style="cursor:pointer" data-setopen="${esc(s.key)}">${s.logo?`<img class="setlogo" alt="" data-src="${esc(s.logo)}.webp" style="margin-bottom:6px">`:""}<div class="row">${s.symbol?`<img class="setsym" alt="" data-src="${esc(s.symbol)}.webp">`:""}<strong class="grow">${esc(s.name)}</strong><span class="badge">${esc(s.lang.toUpperCase())}</span></div><div class="small muted">${esc(s.abbr||s.id)} · ${s.release?fmtDate(s.release):"Datum unbekannt"}</div><div class="row" style="margin-top:8px"><div class="prog grow"><div style="width:${tot?Math.min(100,n/tot*100):0}%"></div></div><span class="small">${n} von ${tot||"?"}</span></div>${s.wish.size?`<div class="small muted">${s.wish.size} auf der Wunschliste</div>`:""}</div>`}).join("")}</div>`;
+}
+let setCache=null;
+function setDetailView(){
+  const [lang,...rest]=S.ui.setOpen.split(":");const id=rest.join(":");
+  if(!setCache||setCache.key!==S.ui.setOpen){setDetail(lang,id).then(s=>{setCache=s;render();}).catch(e=>{toast(germanError(e),"err");S.ui.setOpen=null;render();});return `<p><button class="btn" data-act="set-back">← Zurück</button></p><div class="panel empty">Set wird geladen …</div>`;}
+  const s=setCache;const have=new Map(),wish=new Set();
+  for(const it of S.items){const c=S.catalog.get(it.catalogKey);if(c?.lang===lang&&c.set?.id===id){if(it.status==="wish")wish.add(c.localId);else have.set(c.localId,(have.get(c.localId)||0)+(it.qty||1));}}
+  return `<p class="row"><button class="btn" data-act="set-back">← Zurück</button><strong>${esc(s.name)}</strong><span class="muted small">${have.size} von ${s.cards.length} · Stand ${fmtDate(s.fetchedAt)}</span><button class="btn sm" data-act="set-refresh">Setliste neu laden</button></p>
+  <div class="setgrid">${s.cards.map(c=>{const h=have.get(c.localId);return `<div class="c ${h?"":"miss"}" title="${esc(c.name)} ${esc(c.localId)}"><div class="img" style="border-radius:6px">${c.image?`<img alt="${esc(c.name)}" data-src="${esc(c.image)}/low.webp" data-remote="1" loading="lazy">`:`<span class="small muted">${esc(c.name)}</span>`}</div><span class="n">${esc(c.localId)}${h>1?" ×"+h:""}</span>${h?"":wish.has(c.localId)?`<span class="badge" style="position:absolute;bottom:4px;right:4px">Wunsch</span>`:`<button class="btn sm" data-wish="${esc(c.id)}" title="Auf die Wunschliste">♡</button>`}</div>`}).join("")}</div>`;
+}
+
+/* ===================== Ansicht: Binder ===================== */
+function viewBinder(){
+  const binders=[...new Set(S.items.map(i=>i.location?.binder).filter(Boolean))].sort();
+  const b=S.ui.binder&&binders.includes(S.ui.binder)?S.ui.binder:binders[0]||"";
+  const items=S.items.filter(i=>i.location?.binder===b&&i.location?.page);
+  const pages=[...new Set(items.map(i=>Number(i.location.page)))].sort((x,y)=>x-y);
+  const unplaced=owned().filter(i=>!i.location?.binder).length;
+  return `<div class="toolbar"><select id="binderSel">${binders.length?opts(binders,b):"<option value=''>(noch kein Binder)</option>"}</select>
+  <input type="text" id="newBinder" placeholder="Neuer Binder, z. B. Binder 1">
+  <button class="btn" data-act="auto-binder">Karten ohne Lagerort einsortieren (${unplaced})</button></div>
+  <p class="small muted">Lagerort je Karte: Binder · Seite · Fach 1–9 (3×3). Einsortieren füllt freie Fächer in der aktuellen Sortierung der Sammlung.</p>
+  ${b?pages.map(p=>`<h3>${esc(b)} · Seite ${p}</h3><div class="binder">${Array.from({length:9},(_,k)=>{const it=items.find(i=>Number(i.location.page)===p&&Number(i.location.slot)===k+1);const c=it&&S.catalog.get(it.catalogKey);return `<div class="slot" ${it?`data-open="${it.uid}" title="${esc(c?.name)}"`:""}>${it?imgTag(c,it):"Fach "+(k+1)}</div>`}).join("")}</div>`).join("")||`<div class="panel empty">Dieser Binder ist leer.</div>`:`<div class="panel empty">Lege einen Binder an (Feld oben) und sortiere Karten ein, oder trage den Lagerort in der Kartendetailansicht ein.</div>`}`;
+}
+
+/* ===================== Ansicht: Import & Prüfliste ===================== */
+function viewImport(){
+  if(S.review) return reviewView();
+  return `<div class="dash">
+  <div class="panel"><h3 style="margin-top:0">Video-Import</h3><p class="small">Datei <code>pokemon-import.json</code> aus der Video-Pipeline wählen. Sichere Treffer sind vorausgewählt, unsichere landen in der Prüfliste mit Video-Frame und bis zu 3 Kandidaten.</p><input type="file" id="fileImport" accept=".json,application/json"></div>
+  <div class="panel"><h3 style="margin-top:0">Fotos statt Video</h3><p class="small">Ein Foto pro Karte (Vorderseite, Fußzeile scharf). Jedes Foto kommt in die Prüfliste: Set-Kürzel und Nummer von der Fußzeile eintippen (z. B. <code>MEW</code> + <code>168</code> oder <code>SV2a</code> + <code>168</code>) oder nach dem Namen suchen.</p>
+    <div class="form"><label>Sprache der Karten<select id="photoLang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===(S.ui.photoLang||"DE")?"selected":""}>${l.label}</option>`).join("")}</select></label></div>
+    <div class="row" style="margin-top:10px"><label class="btn pri">Fotos auswählen<input type="file" id="photoFiles" accept="image/*" multiple hidden></label>
+    <label class="btn">Foto aufnehmen<input type="file" id="photoCam" accept="image/*" capture="environment" hidden></label></div>
+    <p class="small muted">Für automatische Erkennung durch Claude: Fotos in einen Ordner legen und Claude bitten, ihn mit <code>pipeline\\frames.py ORDNER</code> zu verarbeiten.</p></div>
+  <div class="panel"><h3 style="margin-top:0">Karte von Hand</h3><p class="small">Set wählen, Nummer eingeben – Daten, Bild und Preis werden automatisch geholt.</p><button class="btn pri" data-act="add">Karte hinzufügen</button></div>
+  <div class="panel"><h3 style="margin-top:0">Backup einspielen</h3><p class="small">Ein Backup (JSON) kann im Bereich <a href="#" data-go="backup">Backup &amp; Einstellungen</a> mit Vorschau eingespielt werden.</p></div></div>`;
+}
+function confClass(c){return c>=.85?"hi":c>=.6?"mid":"lo";}
+function reviewView(){
+  const R=S.review;const vis=R.items.filter(x=>!R.onlyReview||x.needsReview);
+  const sel=R.items.filter(x=>x.choice!=null).length;
+  return `<div class="toolbar"><button class="btn" data-act="review-cancel">Abbrechen</button>
+   <label class="row small"><input type="checkbox" id="onlyReview" ${R.onlyReview?"checked":""}> nur Prüfliste zeigen (${R.items.filter(x=>x.needsReview).length})</label>
+   <label class="row small"><input type="checkbox" id="mergeDup" ${R.merge?"checked":""}> gleiche Karten zusammenfassen (Anzahl erhöhen)</label>
+   <span class="grow"></span>${R.source?.photos?`<label class="btn">+ weitere Fotos<input type="file" id="photoMore" accept="image/*" multiple hidden></label>`:""}<button class="btn pri" data-act="review-commit">${sel} Karten übernehmen</button></div>
+   <p class="small muted">Quelle: ${esc(R.source?.video||"unbekannt")} · ${R.items.length} erkannte Karten. Konfidenz = Lesesicherheit × Abgleich mit der Karten-API.</p>
+   ${vis.map(x=>{const i=R.items.indexOf(x);return `<div class="review" data-ri="${i}">
+     <div class="frame">${x.frame?`<img src="${x.frame}" alt="Foto ${esc(x.ref)}" data-zoom="1" title="Klicken zum Vergrößern" style="cursor:zoom-in">`:`<div class="muted small">kein Frame</div>`}<div class="small muted">${esc(x.ref)}</div></div>
+     <div><div class="row">${flag(x.lang)}<strong>${esc(x.recognized?.name||(R.source?.photos?"Foto "+(i+1):"?"))}</strong>${x.recognized?.num?`<span class="small muted">gelesen: ${esc((x.recognized?.set||"")+" "+x.recognized.num+(x.recognized?.total?"/"+x.recognized.total:""))}</span>`:""}
+       <span class="conf ${confClass(x.confidence)}">${Math.round((x.confidence||0)*100)} %</span>${x.needsReview?'<span class="badge warn">prüfen</span>':'<span class="badge good">sicher</span>'}</div>
+       ${x.reasons?.length?`<div class="small muted">${x.reasons.map(esc).join(" · ")}</div>`:""}
+       <div class="cands">${x.candidates.map((c,ci)=>`<div class="cand ${x.choice===ci?"sel":""}" data-cand="${ci}"><div class="img">${c.image?`<img data-src="${esc(c.image)}/low.webp" data-remote="1" alt="${esc(c.name)}">`:'<span class="small muted">kein Bild</span>'}</div><div><strong>${esc(c.name)}</strong></div><div class="muted">${esc(c.set?.name||c.id)} · ${esc(c.localId)}</div><div class="muted">${esc(c.rarity||"")} · ${Math.round((c.score||0)*100)} %${c.catalogFallback?" · Daten aus JP-Ausgabe":""}</div></div>`).join("")}
+         <div class="cand ${x.choice==null?"sel":""}" data-cand="none" style="display:flex;align-items:center;justify-content:center;text-align:center">nicht übernehmen</div></div>
+       <div class="row small"><label>Sprache der Karte <select data-rf="lang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===x.lang?"selected":""}>${l.label}</option>`).join("")}</select></label>
+         <label>Variante <select data-rf="variant"><option value="">automatisch</option>${opts(Object.keys(VARIANTS),x.variant,v=>VARIANTS[v])}</select></label>
+         <label>Anzahl <input type="number" min="1" value="${x.qty||1}" data-rf="qty" style="width:64px"></label>
+         <span class="grow"></span>
+         <input type="text" placeholder="Set-Kürzel/-ID, z. B. MEW oder SV2a" data-rf="mset" style="width:200px"><input type="text" placeholder="Nr." data-rf="mnum" style="width:70px"><input type="text" placeholder="oder Name" data-rf="mname" style="width:120px">
+         <select data-rf="mlang">${["ja","en","de","fr","zh-tw","zh-cn","ko"].map(l=>`<option ${l===(x.candidates[0]?.lang||LANG[x.lang]?.fallback||LANG[x.lang]?.api)?"selected":""}>${l}</option>`).join("")}</select>
+         <button class="btn sm" data-act="review-lookup">Kandidat suchen</button></div></div></div>`}).join("")}`;
+}
+/** Kandidat suchen: gedrucktes Kürzel (MEW) oder Set-ID (SV2a) + Nummer, sonst Name */
+async function reviewLookup(lang,set,num,name){
+  const cand=r=>({id:r.id,lang,name:r.name,localId:r.localId,image:r.image,set:{id:r.set?.id||r.id.split("-")[0],name:r.set?.name||""},rarity:r.rarity||"",score:1,manual:true});
+  const nums=n=>[...new Set([n,n.replace(/^0+(?=\d)/,""),n.padStart(3,"0")])];
+  async function bySet(sid){for(const n of nums(num)){try{return await api(`/${lang}/cards/${encodeURIComponent(sid+"-"+n)}`);}catch(e){if(!String(e.message).includes("404")) throw e;}}return null;}
+  if(set&&num){
+    let r=await bySet(set);
+    if(!r){const sets=await api(`/${lang}/sets?abbreviation.official=eq:${encodeURIComponent(set.toUpperCase())}`).catch(()=>[]);
+      for(const s of sets||[]){r=await bySet(s.id);if(r) break;}}
+    if(!r){const all=await api(`/${lang}/sets`).catch(()=>[]);const s=(all||[]).find(s=>s.id.toLowerCase()===set.toLowerCase());if(s) r=await bySet(s.id);}
+    return r?[cand(r)]:[];
+  }
+  const list=await api(`/${lang}/cards?name=${encodeURIComponent(name)}`);
+  return (list||[]).slice(0,8).map(b=>cand({...b,set:{id:b.id.split("-").slice(0,-1).join("-")}}));
+}
+async function shrinkPhoto(file,w=900){
+  const bmp=await createImageBitmap(file,{imageOrientation:"from-image"});const s=Math.min(1,w/bmp.width);
+  const cv=document.createElement("canvas");cv.width=Math.round(bmp.width*s);cv.height=Math.round(bmp.height*s);
+  cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);bmp.close&&bmp.close();return cv.toDataURL("image/jpeg",.82);
+}
+async function photosToReview(files){
+  const lang=S.ui.photoLang||"DE";const items=[];let i=0;
+  for(const f of files){busy(`Fotos werden vorbereitet ${++i}/${files.length} …`,i/files.length);
+    try{items.push({ref:f.name,frame:await shrinkPhoto(f),recognized:{lang,name:"",set:"",num:""},confidence:0,needsReview:true,
+      reasons:["Foto: Set-Kürzel und Nummer von der Fußzeile eintippen oder nach Namen suchen, dann den Treffer anklicken"],candidates:[]});}
+    catch(e){toast(`${f.name} konnte nicht gelesen werden.`,"err");}}
+  busy(null);if(!items.length) return;
+  if(S.review&&S.review.source?.photos){S.review.items.push(...items.map(x=>({...x,lang,qty:1,variant:"",choice:null})));render();}
+  else startReview({items,source:{video:`${items.length} Fotos`,photos:true}});
+}
+async function startReview(json){
+  const items=(json.items||[]).map(x=>{const l=(x.recognized?.lang||"").toUpperCase();const code=LANG[l]?l:(l==="ZH-CN"||l==="ZH-TW"?l:"EN");
+    return {...x,lang:code,qty:1,variant:"",choice:x.candidates?.length&&!x.needsReview?0:null};});
+  // Prüfliste: keine Vorauswahl – jede unsichere Karte wird bewusst bestätigt (Klick auf einen Kandidaten)
+  S.review={items,source:json.source,onlyReview:false,merge:true};show("import");
+}
+async function commitReview(){
+  const R=S.review;const chosen=R.items.filter(x=>x.choice!=null&&x.candidates[x.choice]);
+  if(!chosen.length){toast("Keine Karte ausgewählt.");return;}
+  const keys=[...new Set(chosen.map(x=>{const c=x.candidates[x.choice];return catKey(c.lang,c.id);}))];
+  let errors=0;
+  await pool(keys,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"));}catch(e){errors++;throw e;}},(d,n)=>busy(`Lade Kartendaten ${d}/${n} …`,d/n));
+  let added=0,merged=0;
+  for(const x of chosen){
+    const c=x.candidates[x.choice];const key=catKey(c.lang,c.id);const cat=S.catalog.get(key);if(!cat) continue;
+    const variant=x.variant||defaultVariant(cat);const qty=Math.max(1,Number(x.qty)||1);
+    const ex=R.merge&&S.items.find(i=>i.catalogKey===key&&i.lang===x.lang&&i.variant===variant&&i.condition==="NM"&&i.status==="collection"&&!i.graded?.is);
+    if(ex){ex.qty=(ex.qty||1)+qty;(ex.sources=ex.sources||[]).push(x.ref);await saveItem(ex);merged++;continue;}
+    const it=newItem(key,c.lang,x.lang,variant);it.qty=qty;it.sources=[x.ref];it.importConfidence=x.confidence;
+    if(LANG[x.lang]?.api!==c.lang&&x.recognized?.name) it.printedName=x.recognized.name; // z. B. koreanischer Name bei JP-Katalog
+    if(x.frame){await dbPut("frames",x.frame,it.uid);it.hasFrame=true;}
+    await saveItem(it);added++;
+  }
+  busy(null);await recordValueHistory();
+  S.review=null;toast(`${added} neue Einträge, ${merged} zu vorhandenen addiert${errors?`, ${errors} Karten konnten nicht geladen werden`:""}.`,errors?"err":"ok");show("collection");
+}
+function newItem(key,catalogLang,lang,variant){return {uid:uid(),catalogKey:key,catalogLang,lang,variant,condition:"NM",qty:1,status:"collection",
+  manualPrice:null,purchase:{price:null,date:null},graded:{is:false,company:"",grade:""},location:{binder:"",page:"",slot:""},notes:"",favorite:false,hasFrame:false,addedAt:new Date().toISOString()};}
+
+/* ===================== Ansicht: Backup & Einstellungen ===================== */
+function viewBackup(){
+  const st=S.settings;
+  return `<div class="dash">
+  <div class="panel"><h3 style="margin-top:0">Backup</h3><p class="small">Letztes Backup: <strong>${S.meta.lastBackup?fmtDate(S.meta.lastBackup):"noch keins"}</strong>. Das JSON-Backup enthält alle Einträge, Katalogdaten, Preisverlauf und Video-Frames (Kartenbilder werden beim Einspielen neu geladen).</p>
+   <div class="row"><button class="btn pri" data-act="export-json">Backup als JSON</button><button class="btn" data-act="export-csv">CSV für Excel</button><button class="btn" data-act="print">Liste drucken / PDF</button></div>
+   <h4>Backup einspielen</h4><input type="file" id="fileBackup" accept=".json,application/json"><div id="backupPreview"></div></div>
+  <div class="panel"><h3 style="margin-top:0">Sync zwischen Geräten (GitHub)</h3>
+   ${SYNC.token?`<p class="small">Verbunden. Letzter Abgleich: <strong>${SYNC.last?new Date(SYNC.last).toLocaleString("de-DE"):"noch keiner"}</strong>${SYNC.state==="fehler"?`<br><span style="color:var(--bad)">${esc(SYNC.msg)}</span>`:""}</p>
+     <div class="row"><button class="btn pri" data-act="sync-now">Jetzt synchronisieren</button><button class="btn" data-act="sync-off">Auf diesem Gerät trennen</button></div>
+     <p class="small muted">Änderungen werden nach ein paar Sekunden automatisch hochgeladen; beim Öffnen der App wird der neueste Stand geholt. Synchronisiert: Karten, deine Angaben, NM-Checks, Preis- und Wertverlauf. Eigene Fotos bleiben auf dem Gerät.</p>`
+   :`<ol class="small" style="padding-left:18px;margin:0 0 10px">
+     <li>Bei GitHub anmelden (kostenloses Konto).</li>
+     <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Pokemon-Sammlung-Sync" target="_blank" rel="noopener">Zugangsschlüssel erstellen</a> – nur das Häkchen <strong>gist</strong> ist gesetzt; Ablauf z. B. „No expiration“ oder 1 Jahr → <em>Generate token</em> → Schlüssel kopieren.</li>
+     <li>Hier einfügen und verbinden. Auf jedem weiteren Gerät denselben Schritt wiederholen.</li></ol>
+     <form id="syncForm" class="row" autocomplete="off"><input type="password" id="ghToken" placeholder="ghp_… (GitHub-Schlüssel)" style="flex:1;min-width:200px" autocomplete="off"><button class="btn pri" type="submit">Verbinden</button></form>
+     <p class="small muted">Der Schlüssel bleibt nur in diesem Browser und kommt nie ins Backup. Die Sync-Datei ist ein geheimer Gist in deinem Konto: nicht gelistet, aber wer die genaue Adresse kennt, könnte ihn lesen.</p>`}</div>
+  <div class="panel"><h3 style="margin-top:0">Offline &amp; Speicher</h3><p class="small" id="storageInfo">Speicher wird ermittelt …</p>
+   <div class="row"><button class="btn" data-act="cache-all">Alle großen Bilder offline speichern</button><button class="btn" data-act="refresh-catalog">Katalogdaten neu laden (inkl. deutscher Namen &amp; Texte)</button></div>
+   ${location.protocol==="file:"?`<p class="small banner">Die App läuft als lokale Datei. Das funktioniert, aber die Daten liegen getrennt von der installierten App (start.cmd). Bitte immer denselben Weg benutzen.</p>`:""}</div>
+  <div class="panel"><h3 style="margin-top:0">Einstellungen</h3><div class="form">
+   <label>Stil<select data-set="style">${opts(Object.keys(STYLES),st.style||"pokedex",x=>STYLES[x])}</select></label>
+   <label>Hell / Dunkel<select data-set="theme">${opts(["system","light","dark"],st.theme,x=>({system:"wie System",light:"Hell",dark:"Dunkel"})[x])}</select></label>
+   <label>Backup-Erinnerung nach Tagen<input type="number" min="1" data-set="backupDays" value="${st.backupDays}"></label>
+   <label>NM-Preischeck veraltet nach Tagen<input type="number" min="1" data-set="nmMaxAge" value="${st.nmMaxAge}"></label>
+   <label>Parallele API-Abrufe<input type="number" min="1" max="6" data-set="concurrency" value="${st.concurrency}"></label>
+   <label>Referenzpreise einrechnen<select data-set="includeRefPrices"><option value="true" ${st.includeRefPrices?"selected":""}>ja (markiert mit „Ref“)</option><option value="false" ${!st.includeRefPrices?"selected":""}>nein</option></select></label></div>
+   <p class="small muted">Referenzpreis: Für koreanische Karten nutzt die App die japanische Ausgabe als Katalog. Deren Cardmarket-Preis ist nur ein grober Anhaltspunkt.</p>
+   <label class="small">Cardmarket-Link (Produkt)<input type="text" data-set="cmTemplate" value="${esc(st.cmTemplate)}" style="width:100%"></label>
+   <label class="small">Cardmarket-Link (Suche, wenn keine Produkt-ID)<input type="text" data-set="cmSearchTemplate" value="${esc(st.cmSearchTemplate)}" style="width:100%"></label>
+   <p class="small muted">Platzhalter: {idProduct} {langId} {reverse} {name}. Sprach-IDs: EN 1, FR 2, DE 3, ES 4, IT 5, ZH (vereinf.) 6, JA 7, PT 8, KO 10, ZH (trad.) 11; minCondition=2 = mindestens Near Mint.</p></div>
+  <div class="panel"><h3 style="margin-top:0">Alles löschen</h3><p class="small">Entfernt alle Karten, Preise und Bilder aus diesem Browser. Vorher ein Backup machen.</p><button class="btn danger" data-act="wipe">Alle Daten löschen …</button></div></div>`;
+}
+async function exportJSON(){
+  busy("Backup wird erstellt …",.3);
+  const frames={};for(const k of await dbKeys("frames")) frames[k]=await dbGet("frames",k);
+  const data={format:"pokemon-register-backup",schemaVersion:SCHEMA_VERSION,exportedAt:new Date().toISOString(),
+    items:S.items,catalog:[...S.catalog.values()],prices:[...S.prices.values()],sets:await dbAll("sets"),frames,
+    meta:{valueHistory:S.meta.valueHistory,settings:S.settings}};
+  download(`kartensammlung-backup-${today()}.json`,JSON.stringify(data),"application/json");
+  S.meta.lastBackup=new Date().toISOString();await dbPut("meta",S.meta.lastBackup,"lastBackup");busy(null);toast("Backup gespeichert. Datei bitte zusätzlich an einem zweiten Ort ablegen.","ok");render();
+}
+function download(name,content,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+function exportCSV(){
+  const n=v=>v==null||v===""?"":String(v).replace(".",",");
+  const head=["ID","Name","Name DE","Name EN","Sprache","Set","Set-Kürzel","Nummer","Setgröße","Seltenheit","Variante","Zustand","Anzahl","Status","API Trend €","API Ø30 €","Manuell/NM €","Preis/Stück €","Wert €","Preisquelle/Stand","Referenzpreis","Kaufpreis €","Kaufdatum","Gegradet","Firma","Note","Binder","Seite","Fach","Kategorie","Typ","KP","Illustrator","Regulation Mark","Notizen"];
+  const rows=S.items.map(it=>{const c=S.catalog.get(it.catalogKey)||{};const p=priceInfo(it);
+    return [c.id,c.name,c.names?.de,c.names?.en,it.lang,c.set?.name,c.set?.abbr,c.localId,c.set?.official,c.rarity,VARIANTS[it.variant],it.condition,it.qty,STATUS[it.status],n(p.trend),n(p.avg30),n(it.manualPrice),n(p.v),n(totalValue(it)),(p.src||"")+(p.date?" "+fmtDate(p.date):""),p.ref?"ja":"",n(it.purchase?.price),it.purchase?.date||"",it.graded?.is?"ja":"nein",it.graded?.company,it.graded?.grade,it.location?.binder,it.location?.page,it.location?.slot,categoryDE(c),TYPE_DE[typeKey(c)]||"",c.hp,c.illustrator,c.regulationMark,it.notes];});
+  const csv="﻿"+[head,...rows].map(r=>r.map(v=>{const s=String(v??"");return /[;"\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}).join(";")).join("\r\n");
+  download(`kartensammlung-${today()}.csv`,csv,"text/csv;charset=utf-8");
+}
+function printList(){
+  const o=owned().sort((a,b)=>(totalValue(b)??0)-(totalValue(a)??0));const tot=o.reduce((s,i)=>s+(totalValue(i)||0),0);
+  $("#print").innerHTML=`<h2>Kartensammlung – Bestandsliste</h2><p>Stand ${fmtDate(new Date())} · ${o.reduce((s,i)=>s+(i.qty||1),0)} Karten · Gesamtwert realistisch ${fmtEur(tot)} · optimistisch (Cardmarket Ø 30 Tage) ${fmtEur(sumOpt(o))}</p>
+  <table><thead><tr><th>Name</th><th>Set</th><th>Nr.</th><th>Sprache</th><th>Variante</th><th>Zustand</th><th>Anz.</th><th>Preis</th><th>Wert</th><th>Quelle/Datum</th></tr></thead><tbody>${o.map(it=>{const c=S.catalog.get(it.catalogKey)||{};const p=priceInfo(it);return `<tr><td>${esc(c.name)}${c.names?.de&&c.names.de!==c.name?" ("+esc(c.names.de)+")":""}</td><td>${esc(c.set?.name)}</td><td>${esc(c.localId)}</td><td>${esc(it.lang)}</td><td>${esc(VARIANTS[it.variant])}</td><td>${esc(it.condition)}${it.graded?.is?" / "+esc(it.graded.company+" "+it.graded.grade):""}</td><td>${it.qty}</td><td>${fmtEur(p.v)}</td><td>${fmtEur(totalValue(it))}</td><td>${esc(p.src||"")} ${p.date?fmtDate(p.date):""}${p.ref?" (Ref.)":""}</td></tr>`}).join("")}</tbody></table>
+  <p>Preise: „NM-Check“ = günstigstes Near-Mint-Angebot in der Sprache der Karte auf Cardmarket (Datum angegeben). Sonst Cardmarket-Ab-Preis (günstigstes Angebot über alle Sprachen und Zustände) als Schätzung.</p>`;
+  window.print();
+}
+async function previewBackup(file){
+  let j;try{j=JSON.parse(await file.text());}catch(e){toast("Die Datei ist kein gültiges JSON.","err");return;}
+  if(j.format==="pokemon-register-import"){startReview(j);return;}
+  if(j.format!=="pokemon-register-backup"){toast("Unbekanntes Dateiformat. Erwartet wird ein Backup dieser App.","err");return;}
+  if((j.schemaVersion||0)>SCHEMA_VERSION){toast("Das Backup stammt aus einer neueren App-Version.","err");return;}
+  const migrated=migrate(j);
+  $("#backupPreview").innerHTML=`<div class="panel" style="margin-top:10px"><p class="small">Backup vom <strong>${fmtDate(j.exportedAt)}</strong>: ${migrated.items.length} Einträge, ${migrated.catalog.length} Katalogkarten, ${Object.keys(migrated.frames||{}).length} Video-Frames.<br>Aktuell im Browser: ${S.items.length} Einträge.</p>
+   <div class="row"><button class="btn" id="bkMerge">Zusammenführen</button><button class="btn danger" id="bkReplace">Alles ersetzen</button></div><p class="small muted">Zusammenführen: Einträge mit gleicher ID werden durch das Backup ersetzt, neue hinzugefügt, nichts gelöscht.</p></div>`;
+  $("#bkMerge").onclick=()=>applyBackup(migrated,false);
+  $("#bkReplace").onclick=()=>{if(confirm(`Wirklich alle ${S.items.length} aktuellen Einträge durch das Backup ersetzen?`)) applyBackup(migrated,true);};
+}
+function migrate(j){/* schemaVersion 1 ist aktuell; künftige Migrationen hier stufenweise */return j;}
+async function applyBackup(j,replace){
+  busy("Backup wird eingespielt …",.2);
+  if(replace){for(const s of ["items","catalog","prices","frames","sets"]) await dbClear(s);S.items=[];S.catalog.clear();S.prices.clear();frameCache.clear();}
+  for(const c of j.catalog||[]){await dbPut("catalog",c);S.catalog.set(c.key,c);}
+  for(const p of j.prices||[]){await dbPut("prices",p);S.prices.set(p.key,p);}
+  for(const s of j.sets||[]) await dbPut("sets",s);
+  for(const [k,v] of Object.entries(j.frames||{})){await dbPut("frames",v,k);frameCache.delete(k);}
+  for(const it of j.items||[]) await saveItem(it);
+  if(j.meta?.valueHistory){S.meta.valueHistory=replace?j.meta.valueHistory:[...(S.meta.valueHistory||[]),...j.meta.valueHistory.filter(x=>!(S.meta.valueHistory||[]).some(y=>y.d===x.d))].sort((a,b)=>a.d.localeCompare(b.d));await dbPut("meta",S.meta.valueHistory,"valueHistory");}
+  busy(null);toast("Backup eingespielt.","ok");show("collection");
+}
+
+/* ===================== Preise aktualisieren ===================== */
+async function updateAllPrices(){
+  if(!navigator.onLine){toast("Keine Internetverbindung – Preise können gerade nicht aktualisiert werden.","err");return;}
+  const keys=[...new Set(S.items.map(i=>i.catalogKey))];let err=0;
+  await pool(keys,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{const raw=await api(`/${l}/cards/${encodeURIComponent(r.join(":"))}`);await recordPrice(k,raw);await sleep(60);}catch(e){err++;throw e;}},(d,n)=>busy(`Preise ${d}/${n} …`,d/n));
+  await recordValueHistory();busy(null);
+  toast(err?`${keys.length-err} Preise aktualisiert, ${err} fehlgeschlagen (API nicht erreichbar oder Karte unbekannt).`:`${keys.length} Preise aktualisiert.`,err?"err":"ok");render();
+}
+
+/* ===================== Detailansicht ===================== */
+function modal(html){const m=document.createElement("div");m.className="modal";m.innerHTML=`<div class="box"><button class="close" aria-label="Schließen">×</button>${html}</div>`;
+  m.addEventListener("click",e=>{if(e.target===m||e.target.classList.contains("close")){m.remove();}});document.body.appendChild(m);hydrateImages(m);return m;}
+async function openDetail(uidv){
+  const it=S.items.find(i=>i.uid===uidv);if(!it) return;const c=S.catalog.get(it.catalogKey)||{};const p=priceInfo(it);
+  const frame=it.hasFrame?await frameOf(it.uid):null;const dups=S.items.filter(i=>i.catalogKey===it.catalogKey&&i.uid!==it.uid);
+  const L=(l)=>LANG[l]?.label||l;
+  const m=modal(`<div class="detail"><div><div class="img" style="border-radius:12px">${imgTag(c,it,"high")}</div><p class="small muted" id="imgSrcNote" style="margin:4px 0 0"></p>
+     ${frame?`<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Mein Foto / Video-Frame anzeigen</summary><img src="${frame}" alt="Eigenes Foto der Karte" style="width:100%;border-radius:8px;margin-top:6px"></details>`:""}</div>
+   <div><h2 style="margin:0 0 4px">${flag(it.lang,false)} ${esc(dName(it,c))}${deName(it,c)?` <span style="font-weight:500;color:var(--ink2)">· ${esc(deName(it,c))}</span>`:""}</h2>
+    <div class="muted">${esc([dName(it,c)!==c.name?c.name+" ("+c.lang.toUpperCase()+"-Katalog)":"",c.names?.en].filter(x=>x&&x!==dName(it,c)).join(" · "))}${c.speciesApprox?' <span class="small">(deutscher/englischer Name abgeleitet aus dem Artnamen – keine deutsche Ausgabe gefunden)</span>':""}</div>
+    <div class="row" style="margin:10px 0"><span class="price" style="font-size:22px">${fmtEur(p.v)}</span><span class="small muted">${p.src==="NM-Check"?`günstigster NM-Preis (${esc(LANG[it.lang]?.label||it.lang)}) auf Cardmarket · geprüft am ${fmtDate(p.date)}`:p.src==="manuell"?"manueller Preis":p.v!=null?`Schätzung: Cardmarket-${p.apiKind} über alle Sprachen/Zustände · Stand ${fmtDate(p.date)} – für den echten Wert Preischeck machen`:"kein Preis verfügbar"}</span>
+     ${p.ref?`<span class="badge warn" title="Katalog/Preis aus ${esc(it.catalogLang)}-Ausgabe">Referenz: ${esc(it.catalogLang.toUpperCase())}-Ausgabe</span>`:""}
+     <a class="btn pri" href="${esc(cmCheckURL(it))}" target="cardmarket" rel="noopener">Auf Cardmarket öffnen</a></div>
+    ${it.nmCheck?.noOffer?`<p class="small banner">Beim NM-Check am ${fmtDate(it.nmCheck.d)} gab es kein Near-Mint-Angebot in dieser Sprache.</p>`:""}
+    <div class="row small"><span>Ab-Preis: <strong>${fmtEur(p.low)}</strong></span><span>Trend: <strong>${fmtEur(p.trend)}</strong></span><span>API Ø 30 Tage: <strong>${fmtEur(p.avg30)}</strong></span><span class="muted">${p.holoField?"(Holo/Reverse-Preisfeld)":"(Normal-Preisfeld)"} · Stand ${fmtDate(p.apiDate)}</span></div>
+    ${(it.nmHistory||[]).length?`<div class="small muted" style="margin-top:8px">NM-Check-Verlauf</div>${sparkline(it.nmHistory.map(h=>({d:h.d,v:h.v})),300,56)}`:""}
+    <div class="small muted" style="margin-top:8px">Ab-Preis-Verlauf (alle Sprachen)</div><div style="margin:2px 0 8px">${sparkline(itemHistory(it),300,56)}</div>
+    <dl class="kv">
+     <dt>Set</dt><dd>${c.set?.symbol?`<img class="setsym" alt="" data-src="${esc(c.set.symbol)}.webp">`:""}${esc(c.set?.name||"unbekannt")} ${c.set?.abbr?`(${esc(c.set.abbr)})`:""} · ${esc(c.set?.serie||"Serie unbekannt")} · ${c.set?.releaseDate?fmtDate(c.set.releaseDate):"Datum unbekannt"}</dd>
+     <dt>Nummer</dt><dd>${esc(c.localId||"?")}${c.set?.official?" / "+c.set.official:""}</dd>
+     <dt>Seltenheit</dt><dd>${rarityHTML(c.rarity)} ${esc(c.rarity||"unbekannt")}</dd>
+     <dt>Kategorie / Typ</dt><dd>${esc(categoryDE(c))}${typeKey(c)?" · "+esc(TYPE_DE[typeKey(c)]):""}${c.hp?" · "+c.hp+" KP":""}${c.stage?" · "+esc(c.stage):""}</dd>
+     <dt>Illustrator</dt><dd>${esc(c.illustrator||"unbekannt")}</dd>
+     <dt>Regulation Mark</dt><dd>${esc(c.regulationMark||"unbekannt")}</dd>
+     <dt>Legalität</dt><dd>${c.legal?`Standard: ${c.legal.standard?"ja":"nein"} · Expanded: ${c.legal.expanded?"ja":"nein"}`:"unbekannt"}</dd>
+     <dt>API-ID</dt><dd><code>${esc(c.id)}</code> (${esc(c.lang)}) · Katalog vom ${fmtDate(c.fetchedAt)}</dd>
+     ${dups.length?`<dt>Weitere Einträge</dt><dd>${dups.map(d=>`<a href="#" data-open2="${d.uid}">${esc(VARIANTS[d.variant])} ${esc(d.lang)} ${esc(d.condition)} ×${d.qty}</a>`).join(", ")}</dd>`:""}
+    </dl>
+    ${c.deTwin?`<h3>Kartentext (deutsch)</h3><p class="small muted">aus der deutschen Ausgabe: ${esc(c.deTwin.name)} · ${esc(c.deTwin.set||"")} ${esc(c.deTwin.localId)}${c.deTwin.official?"/"+c.deTwin.official:""}</p>${textHTML(c.deTwin.text)}
+      <details><summary class="small muted">Originaltext (${esc(c.lang.toUpperCase())})</summary>${textHTML(c.text)}</details>`
+     :`<h3>Kartentext${WESTERN.has(c.lang)?"":` (${esc(c.lang.toUpperCase())})`}</h3>${!WESTERN.has(c.lang)?`<p class="small muted">Keine deutsche Ausgabe dieser Karte gefunden (z. B. nur in Asien erschienen). Attackennamen bleiben im Original.</p>`:""}${textHTML(c.text)}`}
+    <h3>Meine Daten</h3>
+    <div class="form" id="editForm">
+     <label>Sprache der Karte<select name="lang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===it.lang?"selected":""}>${l.label}</option>`).join("")}</select></label>
+     <label>Variante<select name="variant">${opts(Object.keys(VARIANTS),it.variant,v=>VARIANTS[v])}</select></label>
+     <label>Zustand<select name="condition">${opts(CONDITIONS,it.condition)}</select></label>
+     <label>Anzahl<input type="number" min="0" name="qty" value="${it.qty}"></label>
+     <label>Status<select name="status">${opts(Object.keys(STATUS),it.status,x=>STATUS[x])}</select></label>
+     <label>Manueller NM-Preis €<input type="number" step="0.01" min="0" name="manualPrice" value="${it.manualPrice??""}" placeholder="leer = API-Preis"></label>
+     <label>Kaufpreis €<input type="number" step="0.01" min="0" name="purchase.price" value="${it.purchase?.price??""}"></label>
+     <label>Kaufdatum<input type="date" name="purchase.date" value="${esc(it.purchase?.date||"")}"></label>
+     <label>Gegradet<select name="graded.is"><option value="false">nein</option><option value="true" ${it.graded?.is?"selected":""}>ja</option></select></label>
+     <label>Grading-Firma<input type="text" name="graded.company" value="${esc(it.graded?.company||"")}" placeholder="PSA, CGC, BGS …"></label>
+     <label>Note<input type="text" name="graded.grade" value="${esc(it.graded?.grade||"")}"></label>
+     <label>Binder<input type="text" name="location.binder" value="${esc(it.location?.binder||"")}"></label>
+     <label>Seite<input type="number" min="1" name="location.page" value="${esc(it.location?.page||"")}"></label>
+     <label>Fach (1–9)<input type="number" min="1" max="9" name="location.slot" value="${esc(it.location?.slot||"")}"></label>
+     <label>Favorit<select name="favorite"><option value="false">nein</option><option value="true" ${it.favorite?"selected":""}>ja</option></select></label>
+    </div>
+    <label class="small muted" style="display:block;margin-top:10px">Notizen<textarea name="notes" form="x" id="notes">${esc(it.notes||"")}</textarea></label>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="dSave">Speichern</button><button class="btn" id="dPrice">Preis aktualisieren</button><button class="btn" id="dCopy">Als weitere Variante anlegen</button><span class="grow"></span><button class="btn danger" id="dDel">Löschen</button></div>
+    <p class="small muted">Hinweis: Der API-Preis ist Cardmarkets aggregierter Price Guide (Trend/Ø30) und nicht nach Zustand oder Sprache gefiltert. Für einen echten NM-Preis den Cardmarket-Button nutzen und den Wert oben manuell eintragen.</p>
+   </div></div>`);
+  resolveImage(c,"high").then(r=>{const n=$("#imgSrcNote",m);if(n) n.textContent=r?`Bild: ${r.src}`:(it.hasFrame?"Bild: Video-Frame (keine Bildquelle hat diese Karte)":"kein Bild verfügbar");}).catch(()=>{});
+  m.querySelectorAll("[data-open2]").forEach(a=>a.onclick=e=>{e.preventDefault();m.remove();openDetail(a.dataset.open2);});
+  $("#dSave",m).onclick=async()=>{
+    for(const el of $$("#editForm [name]",m)){const path=el.name.split(".");let v=el.value;
+      if(["qty","location.page","location.slot"].includes(el.name)) v=v===""?"":Number(v);
+      if(["manualPrice","purchase.price"].includes(el.name)) v=v===""?null:Number(v);
+      if(["graded.is","favorite"].includes(el.name)) v=v==="true";
+      if(path.length===2){it[path[0]]=it[path[0]]||{};it[path[0]][path[1]]=v;}else it[path[0]]=v;}
+    it.notes=$("#notes",m).value;
+    if(it.qty===0&&it.status!=="wish"&&!confirm("Anzahl 0: Eintrag behalten (z. B. als verkauft)? Abbrechen = trotzdem speichern.")){}
+    await saveItem(it);toast("Gespeichert.","ok");m.remove();render();};
+  $("#dPrice",m).onclick=async()=>{try{busy("Preis wird abgerufen …",.5);await ensureCatalog(c.lang,c.id,{refresh:true});busy(null);m.remove();openDetail(uidv);render();}catch(e){busy(null);toast(germanError(e),"err");}};
+  $("#dCopy",m).onclick=async()=>{const n=newItem(it.catalogKey,it.catalogLang,it.lang,it.variant==="normal"?"reverse":"normal");await saveItem(n);m.remove();openDetail(n.uid);render();};
+  $("#dDel",m).onclick=async()=>{if(confirm(`„${c.name}“ (${it.qty}×) wirklich löschen? Das lässt sich nur über ein Backup rückgängig machen.`)){await deleteItem(it.uid);m.remove();toast("Gelöscht.");render();}};
+}
+
+/* ===================== Karte manuell hinzufügen ===================== */
+async function openAdd(prefill={}){
+  const m=modal(`<h2 style="margin-top:0">Karte hinzufügen</h2>
+   <div class="form"><label>Sprache der Karte<select id="aLang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===(prefill.lang||"DE")?"selected":""}>${l.label}</option>`).join("")}</select></label>
+   <label>Katalog-Sprache<select id="aApi"></select></label>
+   <label style="grid-column:span 2">Set<input id="aSet" list="aSets" placeholder="Name oder Kürzel tippen …"><datalist id="aSets"></datalist></label>
+   <label>Nummer<input id="aNum" placeholder="z. B. 025 oder TG07"></label></div>
+   <div class="row" style="margin-top:10px"><button class="btn pri" id="aLoad">Daten holen</button><span class="small muted" id="aMsg"></span></div><div id="aPrev"></div>`);
+  let sets=[];
+  const fillApi=()=>{const l=LANG[$("#aLang",m).value];const choices=[l.api,...(l.fallback?[l.fallback]:[])];$("#aApi",m).innerHTML=choices.map(c=>`<option>${c}</option>`).join("");loadSets();};
+  const loadSets=async()=>{const lang=$("#aApi",m).value;$("#aMsg",m).textContent="Sets werden geladen …";
+    try{let cached=await dbGet("meta","setlist:"+lang);if(!cached||Date.now()-cached.t>7*864e5){const r=await api(`/${lang}/sets`);cached={t:Date.now(),sets:r.map(s=>({id:s.id,name:s.name,n:s.cardCount?.official}))};await dbPut("meta",cached,"setlist:"+lang);}
+      sets=cached.sets;$("#aSets",m).innerHTML=sets.map(s=>`<option value="${esc(s.name)} [${esc(s.id)}]"></option>`).join("");$("#aMsg",m).textContent=`${sets.length} Sets verfügbar`+(LANG[$("#aLang",m).value].fallback?" · Koreanisch: TCGdex hat bisher keine KO-Kartendaten, daher japanische Ausgabe als Katalog wählen.":"");}
+    catch(e){$("#aMsg",m).textContent=germanError(e);}};
+  $("#aLang",m).onchange=fillApi;$("#aApi",m).onchange=loadSets;fillApi();
+  $("#aLoad",m).onclick=async()=>{
+    const lang=$("#aApi",m).value;const sv=$("#aSet",m).value.trim();let setId=(sv.match(/\[([^\]]+)\]$/)||[])[1];
+    if(!setId){const s=sets.find(s=>norm(s.name)===norm(sv)||norm(s.id)===norm(sv));setId=s?.id||sv;}
+    const num=$("#aNum",m).value.trim();if(!setId||!num){$("#aMsg",m).textContent="Bitte Set und Nummer angeben.";return;}
+    $("#aMsg",m).textContent="Lade …";let c=null;
+    for(const n of [...new Set([num,num.replace(/^0+/,""),num.padStart(3,"0")])]){try{c=await ensureCatalog(lang,`${setId}-${n}`);break;}catch(e){if(!String(e.message).includes("404")){$("#aMsg",m).textContent=germanError(e);return;}}}
+    if(!c){$("#aMsg",m).textContent=`Karte ${setId}-${num} wurde in der Karten-API (${lang}) nicht gefunden.`;return;}
+    $("#aMsg",m).textContent="";const tmp=newItem(c.key,lang,$("#aLang",m).value,defaultVariant(c));const p=priceInfo(tmp);
+    $("#aPrev",m).innerHTML=`<div class="detail" style="margin-top:14px"><div class="img" style="border-radius:10px">${imgTag(c,null)}</div><div><h3 style="margin:0">${esc(c.name)}</h3><p class="muted">${esc(c.set?.name)} · ${esc(c.localId)}${c.set?.official?"/"+c.set.official:""} · ${rarityHTML(c.rarity)} ${esc(c.rarity||"Seltenheit unbekannt")}</p><p>API-Preis: <strong>${fmtEur(p.v)}</strong></p>
+      <div class="form"><label>Variante<select id="aVar">${opts(Object.keys(VARIANTS),tmp.variant,v=>VARIANTS[v])}</select></label><label>Zustand<select id="aCond">${opts(CONDITIONS,"NM")}</select></label><label>Anzahl<input id="aQty" type="number" min="1" value="1"></label><label>Status<select id="aStat">${opts(Object.keys(STATUS),"collection",x=>STATUS[x])}</select></label></div>
+      <div class="row" style="margin-top:12px"><button class="btn pri" id="aAdd">Hinzufügen</button><button class="btn" id="aAddMore">Hinzufügen &amp; nächste</button></div></div></div>`;
+    hydrateImages(m);
+    const add=async(more)=>{tmp.variant=$("#aVar",m).value;tmp.condition=$("#aCond",m).value;tmp.qty=Math.max(1,Number($("#aQty",m).value)||1);tmp.status=$("#aStat",m).value;await saveItem(tmp);await recordValueHistory();toast(`${c.name} hinzugefügt.`,"ok");render();
+      if(more){$("#aPrev",m).innerHTML="";$("#aNum",m).value="";$("#aNum",m).focus();}else m.remove();};
+    $("#aAdd",m).onclick=()=>add(false);$("#aAddMore",m).onclick=()=>add(true);
+  };
+}
+
+/* ===================== Ereignisse je Ansicht ===================== */
+function bindView(){
+  const m=$("#main");
+  m.onclick=async e=>{
+    const t=e.target;const open=t.closest("[data-open]");const act=t.closest("[data-act]")?.dataset.act;const go=t.closest("[data-go]")?.dataset.go;
+    if(go){e.preventDefault();show(go);return;}
+    if(t.closest("[data-wish]")){const id=t.closest("[data-wish]").dataset.wish;const lang=S.ui.setOpen.split(":")[0];try{busy("Lade Karte …",.5);const c=await ensureCatalog(lang,id);const code=LANGS.find(l=>l.api===lang)?.code||"EN";const it=newItem(c.key,lang,code,defaultVariant(c));it.status="wish";it.qty=1;await saveItem(it);busy(null);toast(`${c.name} auf die Wunschliste gesetzt.`,"ok");render();}catch(err){busy(null);toast(germanError(err),"err");}return;}
+    if(t.closest("[data-setopen]")){S.ui.setOpen=t.closest("[data-setopen]").dataset.setopen;render();return;}
+    if(t.dataset?.zoom){modal(`<img src="${t.src}" alt="Foto" style="width:100%;border-radius:10px">`);return;}
+    if(t.closest("[data-cand]")&&S.review){const ri=Number(t.closest("[data-ri]").dataset.ri);const v=t.closest("[data-cand]").dataset.cand;S.review.items[ri].choice=v==="none"?null:Number(v);render();return;}
+    if(act){
+      if(act==="add") openAdd();
+      else if(act==="mode"){S.ui.mode=S.ui.mode==="grid"?"table":"grid";saveUI();render();}
+      else if(act==="update-prices") updateAllPrices();
+      else if(act==="reset-filters"){S.ui.q="";for(const k in S.ui.f) S.ui.f[k]="";render();}
+      else if(act==="export-json") exportJSON();
+      else if(act==="export-csv") exportCSV();
+      else if(act==="print") printList();
+      else if(act==="set-back"){S.ui.setOpen=null;render();}
+      else if(act==="set-refresh"){const [l,...r]=S.ui.setOpen.split(":");setDetail(l,r.join(":"),true).then(s=>{setCache=s;render();}).catch(err=>toast(germanError(err),"err"));}
+      else if(act==="review-cancel"){if(confirm("Import abbrechen? Die Auswahl geht verloren.")){S.review=null;render();}}
+      else if(act==="review-commit") commitReview();
+      else if(act==="review-lookup"){const box=t.closest("[data-ri]");const ri=Number(box.dataset.ri);const x=S.review.items[ri];
+        const set=$("[data-rf=mset]",box).value.trim(),num=$("[data-rf=mnum]",box).value.trim().replace(/\/.*$/,""),lang=$("[data-rf=mlang]",box).value,name=$("[data-rf=mname]",box).value.trim();
+        if(!(set&&num)&&!name){toast("Set-Kürzel und Nummer eingeben (z. B. MEW und 168) – oder einen Namen.");return;}
+        try{const found=await reviewLookup(lang,set,num,name);
+          if(!found.length){toast(set?`${set} ${num} (${lang}) nicht gefunden.`:`Keine Karte „${name}“ (${lang}) gefunden.`,"err");return;}
+          const ids=new Set(x.candidates.map(c=>c.id));
+          x.candidates=[...found.filter(f=>!ids.has(f.id)),...x.candidates].slice(0,9);x.choice=found.length===1?0:null;render();
+        }catch(err){toast(germanError(err),"err");}}
+      else if(act==="check-start"){const mode=$("#ckMode").value,min=Number($("#ckMin").value)||0,auto=$("#ckAuto").value==="1";S.ui.ckMin=min;S.ui.ckAuto=auto;
+        const q=buildQueue(mode,min,S.settings.nmMaxAge);if(!q.length){toast("Keine Karten für diese Auswahl.");return;}
+        S.check={queue:q,i:0,auto,saved:0,none:0,skipped:0};nextCheck();}
+      else if(act==="check-open"){const it=(checkGroups().get(S.check.queue[S.check.i])||[])[0];if(it)openCM(cmCheckURL(it));$("#ckPrice")?.focus();}
+      else if(act==="check-none") checkSave("none");
+      else if(act==="check-skip") checkSave("skip");
+      else if(act==="check-back"){S.check.i=Math.max(0,S.check.i-1);render();setTimeout(()=>$("#ckPrice")?.focus(),50);}
+      else if(act==="check-end"){const C=S.check;if(C.saved||C.none) await recordValueHistory();if(C.i<C.queue.length) toast(`Preischeck beendet: ${C.saved} Preise gespeichert.`,"ok");S.check=null;render();}
+      else if(act==="sync-now"){syncNow.warned=false;await syncNow();render();}
+      else if(act==="sync-off"){if(confirm("Sync auf diesem Gerät trennen? Die Daten bleiben erhalten.")) syncDisconnect();}
+      else if(act==="cache-all") cacheAllImages();
+      else if(act==="refresh-catalog") refreshCatalog();
+      else if(act==="auto-binder") autoBinder();
+      else if(act==="wipe") wipeAll();
+      return;}
+    if(open){openDetail(open.dataset.open);}
+  };
+  m.onsubmit=e=>{if(e.target.id==="ckForm"){e.preventDefault();checkSave("price");}
+    if(e.target.id==="syncForm"){e.preventDefault();const v=$("#ghToken").value.trim();if(!v){toast("Bitte den GitHub-Schlüssel einfügen.");return;}syncConnect(v);}};
+  m.oninput=e=>{const t=e.target;
+    if(t.id==="q"){S.ui.q=t.value;clearTimeout(bindView.t);bindView.t=setTimeout(()=>{const pos=t.selectionStart;render();const q=$("#q");q.focus();q.setSelectionRange(pos,pos);},250);}
+    if(t.dataset.f!=null&&t.tagName==="INPUT"){S.ui.f[t.dataset.f]=t.value;clearTimeout(bindView.t2);bindView.t2=setTimeout(()=>{render();const el=$(`[data-f="${t.dataset.f}"]`);el&&el.focus();},500);}
+  };
+  m.onchange=async e=>{const t=e.target;
+    if(t.id==="sort"){S.ui.sort=t.value;saveUI();render();}
+    if(t.dataset.f!=null&&t.tagName==="SELECT"){S.ui.f[t.dataset.f]=t.value;render();}
+    if(t.id==="fileImport"&&t.files[0]){try{const j=JSON.parse(await t.files[0].text());if(j.format==="pokemon-register-import") startReview(j);else if(j.format==="pokemon-register-backup"){show("backup");toast("Das ist ein Backup – bitte hier unter „Backup einspielen“ wählen.");}else toast("Unbekanntes Dateiformat.","err");}catch(err){toast("Die Datei ist kein gültiges JSON.","err");}}
+    if(t.id==="fileBackup"&&t.files[0]) previewBackup(t.files[0]);
+    if(t.id==="photoLang") S.ui.photoLang=t.value;
+    if((t.id==="photoFiles"||t.id==="photoCam"||t.id==="photoMore")&&t.files.length){const fs=[...t.files];t.value="";photosToReview(fs);}
+    if(t.id==="onlyReview"){S.review.onlyReview=t.checked;render();}
+    if(t.id==="mergeDup"){S.review.merge=t.checked;}
+    if(t.dataset.rf&&S.review){const ri=Number(t.closest("[data-ri]").dataset.ri);const x=S.review.items[ri];if(t.dataset.rf==="lang")x.lang=t.value;if(t.dataset.rf==="variant")x.variant=t.value;if(t.dataset.rf==="qty")x.qty=Number(t.value)||1;}
+    if(t.dataset.set){let v=t.value;if(["backupDays","concurrency","nmMaxAge"].includes(t.dataset.set))v=Math.max(1,Number(v)||1);if(t.dataset.set==="includeRefPrices")v=v==="true";S.settings[t.dataset.set]=v;await saveSettings();toast("Einstellung gespeichert.","ok");}
+    if(t.id==="binderSel"){S.ui.binder=t.value;render();}
+  };
+  if(S.view==="backup") storageInfo();
+  // Karte neigt sich zur Maus, Holo-Glanz folgt (nur mit Maus, nicht bei reduzierter Bewegung)
+  if(matchMedia("(hover:hover)").matches&&!matchMedia("(prefers-reduced-motion:reduce)").matches){
+    m.onpointermove=e=>{const t=e.target.closest?.(".tile");if(!t) return;const r=t.getBoundingClientRect();const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+      t.style.setProperty("--ry",((x-.5)*14).toFixed(1)+"deg");t.style.setProperty("--rx",((.5-y)*14).toFixed(1)+"deg");
+      t.style.setProperty("--mx",(x*100).toFixed(0)+"%");t.style.setProperty("--my",(y*100).toFixed(0)+"%");};
+    m.onpointerout=e=>{const t=e.target.closest?.(".tile");if(t&&!t.contains(e.relatedTarget)){t.style.removeProperty("--rx");t.style.removeProperty("--ry");}};
+  }
+}
+async function storageInfo(){const el=$("#storageInfo");if(!el) return;let txt="";
+  try{if(navigator.storage?.estimate){const e=await navigator.storage.estimate();txt=`Belegt: ${(e.usage/1048576).toFixed(1)} MB von ca. ${(e.quota/1073741824).toFixed(1)} GB. `;}
+    const persisted=navigator.storage?.persisted?await navigator.storage.persisted():false;txt+=persisted?"Speicher ist als dauerhaft markiert.":"Speicher ist nicht als dauerhaft markiert – der Browser könnte ihn bei Platzmangel leeren. Regelmäßig Backups machen.";}catch(e){txt="Speicherinfo nicht verfügbar.";}
+  const n=(await dbKeys("images")).length;el.textContent=txt+` ${n} Bilder im Offline-Cache.`;}
+async function cacheAllImages(){
+  const todo=[];for(const c of S.catalog.values()) for(const s of ["low","high"]) todo.push([c,s]);let miss=0;
+  await pool(todo,S.settings.concurrency,async([c,s])=>{const r=await resolveImage(c,s);if(!r)miss++;},(d,n)=>busy(`Bilder ${d}/${n} …`,d/n));
+  busy(null);toast(`Bilder offline gespeichert${miss?` – für ${miss/2|0} Karten gibt es in keiner Quelle ein Bild (dort bleibt der Video-Frame)`:""}.`,miss?"":"ok");render();
+}
+async function refreshCatalog(){
+  const keys=[...S.catalog.keys()];let err=0;
+  await pool(keys,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"),{refresh:true});}catch(e){err++;throw e;}},(d,n)=>busy(`Katalog ${d}/${n} …`,d/n));
+  busy(null);toast(`Katalog aktualisiert${err?` (${err} Fehler)`:""}. Deine eigenen Angaben wurden nicht verändert.`,err?"err":"ok");render();
+}
+async function autoBinder(){
+  const name=($("#newBinder")?.value||"").trim()||S.ui.binder||"Binder 1";
+  const todo=filtered().filter(i=>i.status!=="wish"&&!i.location?.binder);if(!todo.length){toast("Alle Karten haben bereits einen Lagerort.");return;}
+  if(!confirm(`${todo.length} Karten ohne Lagerort in „${name}“ einsortieren?`)) return;
+  const used=new Set(S.items.filter(i=>i.location?.binder===name).map(i=>`${i.location.page}-${i.location.slot}`));let p=1,s=1;
+  for(const it of todo){while(used.has(`${p}-${s}`)){s++;if(s>9){s=1;p++;}}it.location={binder:name,page:p,slot:s};used.add(`${p}-${s}`);await saveItem(it);}
+  S.ui.binder=name;toast(`${todo.length} Karten einsortiert.`,"ok");render();
+}
+async function wipeAll(){
+  if(!confirm("Wirklich ALLE Daten (Karten, Preise, Bilder, Frames) aus diesem Browser löschen? Das kann nicht rückgängig gemacht werden."))return;
+  if(prompt("Zur Bestätigung bitte LÖSCHEN eintippen")!=="LÖSCHEN"){toast("Abgebrochen.");return;}
+  for(const s of Object.keys(STORES)) await dbClear(s);location.reload();
+}
+
+/* ===================== Start ===================== */
+(async function init(){
+  try{db=await openDB();}catch(e){$("#main").innerHTML=`<div class="panel empty">Der lokale Speicher (IndexedDB) ist nicht verfügbar. Bitte keinen privaten Modus verwenden.</div>`;return;}
+  await loadAll();await syncInit();applyTheme();
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible") syncNow();else if(SYNC.dirty) syncNow();});
+  window.addEventListener("online",()=>syncNow());
+  setTimeout(()=>{setSync(SYNC.state);syncNow();},300);
+  try{if(navigator.storage?.persist) navigator.storage.persist();}catch(e){}
+  if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.view==="check"&&S.check&&S.check.queue[S.check.i]&&!document.querySelector(".modal")){e.preventDefault();checkSave("skip");}});
+  window.addEventListener("online",()=>toast("Wieder online."));window.addEventListener("offline",()=>toast("Offline – alle gespeicherten Daten bleiben nutzbar, Preis-Updates erst wieder online."));
+  render();
+})();
+</script>
+</body>
+</html>
