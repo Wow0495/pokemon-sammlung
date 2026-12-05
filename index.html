@@ -1056,7 +1056,7 @@ async function photosToReview(files){
 }
 async function startReview(json){
   const items=(json.items||[]).map(x=>{const l=(x.recognized?.lang||"").toUpperCase();const code=LANG[l]?l:(l==="ZH-CN"||l==="ZH-TW"?l:"EN");
-    return {...x,lang:code,qty:1,variant:"",choice:x.candidates?.length&&!x.needsReview?0:null};});
+    return {...x,lang:code,qty:1,variant:VARIANTS[x.recognized?.variant]?x.recognized.variant:"",choice:x.candidates?.length&&!x.needsReview?0:null};});
   // Prüfliste: keine Vorauswahl – jede unsichere Karte wird bewusst bestätigt (Klick auf einen Kandidaten)
   S.review={items,source:json.source,onlyReview:false,merge:true};show("import");
 }
