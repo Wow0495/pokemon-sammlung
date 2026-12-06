@@ -426,7 +426,7 @@ async function loadAll(){
 }
 function saveUI(){try{localStorage.setItem("ui",JSON.stringify({sort:S.ui.sort,mode:S.ui.mode}))}catch(e){}}
 async function saveItem(it){it.updatedAt=new Date().toISOString();await dbPut("items",it);const i=S.items.findIndex(x=>x.uid===it.uid);if(i>=0)S.items[i]=it;else S.items.push(it);markDirty();}
-async function deleteItem(uidv){await dbDel("items",uidv);await dbDel("frames",uidv).catch(()=>{});S.items=S.items.filter(x=>x.uid!==uidv);
+async function deleteItem(uidv){await dbDel("items",uidv);await dbDel("frames",uidv).catch(()=>{});await dbDel("frames","own:"+uidv).catch(()=>{});S.items=S.items.filter(x=>x.uid!==uidv);
   S.meta.tomb=S.meta.tomb||{};S.meta.tomb[uidv]=new Date().toISOString();await dbPut("meta",S.meta.tomb,"tombstones");markDirty();}
 
 /* ===================== Sync zwischen Geräten über GitHub (geheimer Gist) =====================
@@ -450,7 +450,8 @@ async function syncInit(){
   S.meta.tomb=await dbGet("meta","tombstones")||{};SYNC.state=SYNC.token?"bereit":"aus";
 }
 function syncPayload(){return {format:"pokemon-register-sync",schemaVersion:SCHEMA_VERSION,updatedAt:new Date().toISOString(),device:SYNC.deviceId,
-  items:S.items,tombstones:S.meta.tomb||{},prices:[...S.prices.values()].map(p=>({key:p.key,history:p.history||[]})),valueHistory:S.meta.valueHistory||[]};}
+  items:S.items,tombstones:S.meta.tomb||{},prices:[...S.prices.values()].map(p=>({key:p.key,history:p.history||[]})),valueHistory:S.meta.valueHistory||[],
+  customCatalog:[...S.catalog.values()].filter(c=>c.custom)};}
 async function findOrCreateGist(){
   if(SYNC.gistId) return SYNC.gistId;
   for(let page=1;page<=10&&!SYNC.gistId;page++){const list=await ghFetch(`/gists?per_page=100&page=${page}`);
@@ -467,6 +468,9 @@ async function pullRemote(){
 async function mergeRemote(rem){
   const res={changed:0,localNewer:false};
   if(!rem||rem.format!=="pokemon-register-sync"){res.localNewer=true;return res;}
+  // Eigene Katalogeinträge (Karten, die TCGdex nicht kennt) müssen mitkommen – das andere Gerät kann sie nicht abrufen
+  for(const c of rem.customCatalog||[]) if(c?.key?.startsWith("x:")&&!S.catalog.has(c.key)){S.catalog.set(c.key,c);await dbPut("catalog",c);res.changed++;}
+  for(const c of S.catalog.values()) if(c.custom&&!(rem.customCatalog||[]).some(x=>x.key===c.key)) res.localNewer=true;
   const tomb={...(S.meta.tomb||{})};for(const [u,t] of Object.entries(rem.tombstones||{})) if(!tomb[u]||tomb[u]<t) tomb[u]=t;
   const local=new Map(S.items.map(i=>[i.uid,i]));const remote=new Map((rem.items||[]).map(i=>[i.uid,i]));
   for(const [u,r] of remote){
@@ -496,7 +500,7 @@ async function syncNow(){
     await findOrCreateGist();
     let rem;try{rem=await pullRemote();}catch(e){if(String(e.message).includes("nicht gefunden")){SYNC.gistId=null;await dbDel("meta","gistId");await findOrCreateGist();rem=await pullRemote();}else throw e;}
     const {changed,localNewer}=await mergeRemote(rem);
-    const missing=[...new Set(S.items.map(i=>i.catalogKey))].filter(k=>!S.catalog.has(k));
+    const missing=[...new Set(S.items.map(i=>i.catalogKey))].filter(k=>!S.catalog.has(k)&&!k.startsWith("x:"));
     if(missing.length){let err=0;await pool(missing,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"));}catch(e){err++;}},(d,n)=>busy(`Sync: Kartendaten ${d}/${n} …`,d/n));busy(null);}
     if(localNewer||SYNC.dirty) await ghFetch(`/gists/${SYNC.gistId}`,{method:"PATCH",body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify(syncPayload())}}})});
     SYNC.dirty=false;SYNC.last=new Date().toISOString();await dbPut("meta",SYNC.last,"lastSync");setSync("ok");
@@ -627,13 +631,15 @@ async function loadImg(img){
     if(navigator.onLine){img.src=url;img.onerror=()=>{img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));};}
     return;
   }
+  const own=img.dataset.own;
+  if(own){const o=await frameOf("own:"+own);if(o){img.src=o;img.title="Eigenes Bild";return;}}
   const key=img.dataset.key;
   if(key){const c=S.catalog.get(key);const r=c?await resolveImage(c,img.dataset.size||"low"):null;if(r){img.src=r.url;if(r.src!=="TCGdex")img.title="Bild: "+r.src;return;}}
   else{try{const u=url?await cacheImage(url):null;if(u){img.src=u;return;}}catch(e){}}
   if(fb){const f=await frameOf(fb);if(f){img.src=f;img.title="Referenz-Frame aus dem Video (kein API-Bild)";return;}}
   img.alt="Kein Bild";img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));
 }
-function hydrateImages(root=document){$$("img[data-src],img[data-fb],img[data-key]",root).forEach(i=>io.observe(i));}
+function hydrateImages(root=document){$$("img[data-src],img[data-fb],img[data-key],img[data-own]",root).forEach(i=>io.observe(i));}
 /* Bildquellen-Kette: TCGdex → Limitless TCG → pokemontcg.io (→ Video-Frame in loadImg) */
 const LIM="https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com";
 function ptcgSet(id){if(!id||!/^(sv|swsh|sm|xy|bw)/.test(id)) return null;return id.replace(/^sv0(\d)/,"sv$1").replace(/\.5/,"pt5");}
@@ -647,6 +653,8 @@ async function findAltImage(c){
 }
 function imageCandidates(c,size="low"){
   const out=[];if(c.image) out.push({url:`${c.image}/${size}.webp`,src:"TCGdex"});
+  if(c.imageUrl) out.push({url:size==="low"?c.imageUrl.replace(/_LG\.png$/,"_SM.png"):c.imageUrl,src:c.source||"Recherche",direct:c.imageUrl});
+  if(c.custom) return out;
   if(c.imageAlt) out.push({url:`${c.imageAlt}/${size}.webp`,src:`TCGdex – ${LANG_NAME[c.imageAltLang]||"andere"} Ausgabe`});
   const id=String(c.localId||"");if(!id||!c.set?.id) return out;
   const nums=[...new Set([id,id.replace(/^0+(?=\d)/,"")])];const sz=size==="low"?"SM":"LG";
@@ -662,15 +670,17 @@ async function resolveImage(c,size="low"){
   if(known?.none&&Date.now()-known.t<7*864e5&&(c.altChecked||!altLangOf(c.lang))) return null;
   for(let pass=0;pass<2;pass++){
     for(const cand of imageCandidates(c,size)){try{const u=await cacheImage(cand.url);await dbPut("meta",{url:cand.url,src:cand.src},mk);return {url:u,src:cand.src};}catch(e){}}
-    if(pass===0&&!c.altChecked&&altLangOf(c.lang)&&navigator.onLine) await findAltImage(c);else break;
+    if(pass===0&&!c.custom&&!c.altChecked&&altLangOf(c.lang)&&navigator.onLine) await findAltImage(c);else break;
   }
+  // Bildserver ohne Freigabe zum Speichern (CORS): direkt anzeigen, dann aber nur online
+  const dir=imageCandidates(c,size).find(x=>x.direct);if(dir&&navigator.onLine) return {url:dir.direct,src:dir.src+" (nur online)",remote:true};
   if(navigator.onLine) await dbPut("meta",{none:true,t:Date.now()},mk);
   return null;
 }
 const frameCache=new Map();
 async function frameOf(u){if(frameCache.has(u)) return frameCache.get(u);const f=await dbGet("frames",u);frameCache.set(u,f||null);return f||null;}
 function imgTag(c,item,size="low",cls=""){
-  return `<img class="${cls}" alt="${esc(c?.name||"Karte")}" ${c?.key?`data-key="${esc(c.key)}" data-size="${size}"`:""} ${item?.hasFrame?`data-fb="${esc(item.uid)}"`:""} loading="lazy">`;
+  return `<img class="${cls}" alt="${esc(c?.name||"Karte")}" ${item?.ownImage?`data-own="${esc(item.uid)}"`:""} ${c?.key?`data-key="${esc(c.key)}" data-size="${size}"`:""} ${item?.hasFrame?`data-fb="${esc(item.uid)}"`:""} loading="lazy">`;
 }
 
 /* ===================== Ableitungen ===================== */
@@ -697,7 +707,7 @@ function defaultVariant(c){
   if(v){if(v.firstEdition&&!v.normal&&!v.holo&&!v.reverse) return "first";if(v.holo&&!v.normal) return "holo";if(v.normal) return "normal";if(v.reverse) return "reverse";if(v.wPromo) return "promo";}
   return /illustration|ultra|hyper|double|special|secret|holo/i.test(c?.rarity||"")?"holo":"normal";
 }
-function isRefPrice(item){const l=LANG[item.lang];return !!(l&&item.catalogLang&&item.catalogLang!==l.api);}
+function isRefPrice(item){const l=LANG[item.lang];if(S.catalog.get(item.catalogKey)?.priceRef) return true;return !!(l&&item.catalogLang&&item.catalogLang!==l.api);}
 function priceInfo(item){
   const c=S.catalog.get(item.catalogKey);const p=S.prices.get(item.catalogKey);const cm=p?.latest;
   const holo=item.variant==="reverse"||(item.variant==="holo"&&c?.variants?.normal);
@@ -1014,7 +1024,7 @@ function reviewView(){
      <div><div class="row">${flag(x.lang)}<strong>${esc(x.recognized?.name||(R.source?.photos?"Foto "+(i+1):"?"))}</strong>${x.recognized?.num?`<span class="small muted">gelesen: ${esc((x.recognized?.set||"")+" "+x.recognized.num+(x.recognized?.total?"/"+x.recognized.total:""))}</span>`:""}
        <span class="conf ${confClass(x.confidence)}">${Math.round((x.confidence||0)*100)} %</span>${x.needsReview?'<span class="badge warn">prüfen</span>':'<span class="badge good">sicher</span>'}</div>
        ${x.reasons?.length?`<div class="small muted">${x.reasons.map(esc).join(" · ")}</div>`:""}
-       <div class="cands">${x.candidates.map((c,ci)=>`<div class="cand ${x.choice===ci?"sel":""}" data-cand="${ci}"><div class="img">${c.image?`<img data-src="${esc(c.image)}/low.webp" data-remote="1" alt="${esc(c.name)}">`:'<span class="small muted">kein Bild</span>'}</div><div><strong>${esc(c.name)}</strong></div><div class="muted">${esc(c.set?.name||c.id)} · ${esc(c.localId)}</div><div class="muted">${esc(c.rarity||"")} · ${Math.round((c.score||0)*100)} %${c.catalogFallback?" · Daten aus JP-Ausgabe":""}</div></div>`).join("")}
+       <div class="cands">${x.candidates.map((c,ci)=>`<div class="cand ${x.choice===ci?"sel":""}" data-cand="${ci}"><div class="img">${c.image?`<img data-src="${esc(c.custom?c.image:c.image+"/low.webp")}" data-remote="1" alt="${esc(c.name)}">`:'<span class="small muted">kein Bild</span>'}</div><div><strong>${esc(c.name)}</strong>${c.nameEN&&c.nameEN!==c.name?`<br><span class="muted">${esc(c.nameEN)}</span>`:""}</div><div class="muted">${esc(c.set?.name||c.id)} · ${esc(c.localId)}</div><div class="muted">${esc(c.rarity||"")} · ${Math.round((c.score||0)*100)} %${c.catalogFallback?" · Daten aus JP-Ausgabe":""}${c.custom?` · Quelle: ${esc(c.source)}`:""}</div></div>`).join("")}
          <div class="cand ${x.choice==null?"sel":""}" data-cand="none" style="display:flex;align-items:center;justify-content:center;text-align:center">nicht übernehmen</div></div>
        <div class="row small"><label>Sprache der Karte <select data-rf="lang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===x.lang?"selected":""}>${l.label}</option>`).join("")}</select></label>
          <label>Variante <select data-rf="variant"><option value="">automatisch</option>${opts(Object.keys(VARIANTS),x.variant,v=>VARIANTS[v])}</select></label>
@@ -1022,7 +1032,7 @@ function reviewView(){
          <span class="grow"></span>
          <input type="text" placeholder="Set-Kürzel/-ID, z. B. MEW oder SV2a" data-rf="mset" style="width:200px"><input type="text" placeholder="Nr." data-rf="mnum" style="width:70px"><input type="text" placeholder="oder Name" data-rf="mname" style="width:120px">
          <select data-rf="mlang">${["ja","en","de","fr","zh-tw","zh-cn","ko"].map(l=>`<option ${l===(x.candidates[0]?.lang||LANG[x.lang]?.fallback||LANG[x.lang]?.api)?"selected":""}>${l}</option>`).join("")}</select>
-         <button class="btn sm" data-act="review-lookup">Kandidat suchen</button></div></div></div>`}).join("")}`;
+         <button class="btn sm" data-act="review-lookup">Kandidat suchen</button><button class="btn sm" data-act="review-manual" title="Wenn keine Datenbank die Karte kennt: mit den eingetippten Angaben anlegen, Bild = dein Foto/Frame">Von Hand anlegen</button></div></div></div>`}).join("")}`;
 }
 /** Kandidat suchen: gedrucktes Kürzel (MEW) oder Set-ID (SV2a) + Nummer, sonst Name */
 async function reviewLookup(lang,set,num,name){
@@ -1063,12 +1073,13 @@ async function startReview(json){
 async function commitReview(){
   const R=S.review;const chosen=R.items.filter(x=>x.choice!=null&&x.candidates[x.choice]);
   if(!chosen.length){toast("Keine Karte ausgewählt.");return;}
-  const keys=[...new Set(chosen.map(x=>{const c=x.candidates[x.choice];return catKey(c.lang,c.id);}))];
+  const keyOf=c=>c.custom?"x:"+c.id:catKey(c.lang,c.id);
+  const uniq=new Map();for(const x of chosen){const c=x.candidates[x.choice];uniq.set(keyOf(c),c);}
   let errors=0;
-  await pool(keys,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"));}catch(e){errors++;throw e;}},(d,n)=>busy(`Lade Kartendaten ${d}/${n} …`,d/n));
+  await pool([...uniq.entries()],S.settings.concurrency,async([k,c])=>{try{if(c.custom) await ensureCustomCatalog(c);else{const [l,...r]=k.split(":");await ensureCatalog(l,r.join(":"));}}catch(e){errors++;throw e;}},(d,n)=>busy(`Lade Kartendaten ${d}/${n} …`,d/n));
   let added=0,merged=0;
   for(const x of chosen){
-    const c=x.candidates[x.choice];const key=catKey(c.lang,c.id);const cat=S.catalog.get(key);if(!cat) continue;
+    const c=x.candidates[x.choice];const key=keyOf(c);const cat=S.catalog.get(key);if(!cat) continue;
     const variant=x.variant||defaultVariant(cat);const qty=Math.max(1,Number(x.qty)||1);
     const ex=R.merge&&S.items.find(i=>i.catalogKey===key&&i.lang===x.lang&&i.variant===variant&&i.condition==="NM"&&i.status==="collection"&&!i.graded?.is);
     if(ex){ex.qty=(ex.qty||1)+qty;(ex.sources=ex.sources||[]).push(x.ref);await saveItem(ex);merged++;continue;}
@@ -1079,6 +1090,48 @@ async function commitReview(){
   }
   busy(null);await recordValueHistory();
   S.review=null;toast(`${added} neue Einträge, ${merged} zu vorhandenen addiert${errors?`, ${errors} Karten konnten nicht geladen werden`:""}.`,errors?"err":"ok");show("collection");
+}
+/** Deutsch-/Englischnamen aus einem englischen Kartennamen ableiten (z. B. "Mega Sableye & Tyranitar GX") über PokeAPI-Artnamen */
+async function namesFromEN(en){
+  if(!en) return null;
+  const SUF=/\s+(VMAX|VSTAR|V-UNION|V|GX|EX|ex|BREAK|LV\.X)$/;
+  let suf="";const m=en.match(SUF);let base=en;if(m){suf=m[1];base=en.slice(0,m.index);}
+  const parts=base.split(/\s*&\s*/);const de=[];
+  for(let p of parts){
+    const pre=[];let core=p;
+    for(const [rx,deP] of [[/^Mega\s+/,"Mega-"],[/^Radiant\s+/,"Strahlendes "],[/^Alolan\s+/,"Alola-"],[/^Galarian\s+/,"Galar-"],[/^Hisuian\s+/,"Hisui-"],[/^Paldean\s+/,"Paldea-"],[/^Shining\s+/,"Schillerndes "]]) if(rx.test(core)){pre.push(deP);core=core.replace(rx,"");}
+    let deName=null;
+    try{const slug=core.toLowerCase().replace(/[^a-z0-9 \-]/g,"").trim().replace(/\s+/g,"-");
+      const r=await fetch(`https://pokeapi.co/api/v2/pokemon-species/${slug}`);if(r.ok){const j=await r.json();deName=(j.names||[]).find(n=>n.language.name==="de")?.name||null;}}catch(e){}
+    if(!deName) return null;
+    de.push(pre.join("")+deName);
+  }
+  return de.join(" & ")+(suf?(suf==="ex"?"-ex":" "+suf):"");
+}
+/** Katalogeintrag für eine Karte, die TCGdex nicht kennt (Daten aus Limitless TCG / pikaqian.com, im Import mitgeliefert) */
+async function ensureCustomCatalog(cand){
+  const key="x:"+cand.id;if(S.catalog.has(key)) return S.catalog.get(key);
+  const names={[cand.lang]:cand.name};if(cand.nameEN) names.en=cand.nameEN;
+  let deTwin=null,priceRaw=null;
+  if(cand.intl){ // internationale Ausgabe in TCGdex: Referenzpreis + deutscher Name/Text
+    try{priceRaw=await api(`/en/cards/${encodeURIComponent(cand.intl)}`);names.en=names.en||priceRaw.name;}catch(e){}
+    try{const d=await api(`/de/cards/${encodeURIComponent(cand.intl)}`);names.de=d.name;deTwin={id:d.id,name:d.name,set:d.set?.name||null,localId:d.localId,official:d.set?.cardCount?.official??null,text:cardText(d)};}catch(e){}
+  }
+  let speciesApprox=false;
+  if(!names.de&&cand.nameEN){const d=await namesFromEN(cand.nameEN);if(d){names.de=d;speciesApprox=true;}}
+  const c={key,lang:cand.lang,id:cand.id,localId:cand.localId,name:cand.name,names,speciesApprox,custom:true,
+    set:{id:cand.set?.id||null,name:cand.set?.name||null,abbr:null,serie:null,releaseDate:null,official:null,total:null,symbol:null,logo:null},
+    rarity:cand.rarity||null,category:null,types:priceRaw?.types||[],hp:priceRaw?.hp??null,stage:priceRaw?.stage||null,illustrator:priceRaw?.illustrator||null,
+    regulationMark:priceRaw?.regulationMark||null,legal:null,variants:null,dexId:priceRaw?.dexId||null,text:null,deTwin,
+    image:null,imageUrl:cand.image&&/^https:\/\//.test(cand.image)?cand.image:null,source:cand.source||"Recherche",sourceUrl:cand.sourceUrl||null,
+    priceRef:cand.intl?{lang:"en",id:cand.intl}:null,priceUSD:cand.priceUSD||null,variantName:cand.variantName||null,
+    idProduct:null,fetchedAt:new Date().toISOString()};
+  S.catalog.set(key,c);await dbPut("catalog",c);
+  if(priceRaw) await recordPrice(key,priceRaw);
+  // Mitgeliefertes Bild (Quelle ohne Speicherfreigabe) direkt in den Bild-Cache legen → auch offline sichtbar
+  if(cand.imageData&&c.imageUrl){try{const b=await (await fetch(cand.imageData)).blob();await dbPut("images",b,c.imageUrl);}catch(e){}}
+  resolveImage(c,"low").catch(()=>{});markDirty();
+  return c;
 }
 function newItem(key,catalogLang,lang,variant){return {uid:uid(),catalogKey:key,catalogLang,lang,variant,condition:"NM",qty:1,status:"collection",
   manualPrice:null,purchase:{price:null,date:null},graded:{is:false,company:"",grade:""},location:{binder:"",page:"",slot:""},notes:"",favorite:false,hasFrame:false,addedAt:new Date().toISOString()};}
@@ -1168,8 +1221,10 @@ async function applyBackup(j,replace){
 /* ===================== Preise aktualisieren ===================== */
 async function updateAllPrices(){
   if(!navigator.onLine){toast("Keine Internetverbindung – Preise können gerade nicht aktualisiert werden.","err");return;}
-  const keys=[...new Set(S.items.map(i=>i.catalogKey))];let err=0;
-  await pool(keys,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{const raw=await api(`/${l}/cards/${encodeURIComponent(r.join(":"))}`);await recordPrice(k,raw);await sleep(60);}catch(e){err++;throw e;}},(d,n)=>busy(`Preise ${d}/${n} …`,d/n));
+  // Eigene Katalogeinträge (x:…) haben nur dann einen API-Preis, wenn es eine internationale Referenzausgabe gibt
+  const keys=[...new Set(S.items.map(i=>i.catalogKey))].filter(k=>!k.startsWith("x:")||S.catalog.get(k)?.priceRef);let err=0;
+  await pool(keys,S.settings.concurrency,async k=>{const ref=k.startsWith("x:")?S.catalog.get(k).priceRef:null;const [l,...r]=k.split(":");
+    try{const raw=ref?await api(`/${ref.lang}/cards/${encodeURIComponent(ref.id)}`):await api(`/${l}/cards/${encodeURIComponent(r.join(":"))}`);await recordPrice(k,raw);await sleep(60);}catch(e){err++;throw e;}},(d,n)=>busy(`Preise ${d}/${n} …`,d/n));
   await recordValueHistory();busy(null);
   toast(err?`${keys.length-err} Preise aktualisiert, ${err} fehlgeschlagen (API nicht erreichbar oder Karte unbekannt).`:`${keys.length} Preise aktualisiert.`,err?"err":"ok");render();
 }
@@ -1182,6 +1237,8 @@ async function openDetail(uidv){
   const frame=it.hasFrame?await frameOf(it.uid):null;const dups=S.items.filter(i=>i.catalogKey===it.catalogKey&&i.uid!==it.uid);
   const L=(l)=>LANG[l]?.label||l;
   const m=modal(`<div class="detail"><div><div class="img" style="border-radius:12px">${imgTag(c,it,"high")}</div><p class="small muted" id="imgSrcNote" style="margin:4px 0 0"></p>
+     <div class="row small" style="margin-top:6px"><label class="btn sm">${it.ownImage?"Anderes eigenes Bild":"Eigenes Bild einfügen"}<input type="file" id="ownImg" accept="image/*" hidden></label>${it.ownImage?'<button class="btn sm" id="ownDel">Eigenes Bild entfernen</button>':""}</div>
+     ${c.custom?`<p class="small muted">Kartendaten aus ${/^https:\/\//.test(c.sourceUrl||"")?`<a href="${esc(c.sourceUrl)}" target="_blank" rel="noopener">${esc(c.source)}</a>`:esc(c.source)} – TCGdex kennt diese Karte nicht.${c.priceUSD?` Rohpreis dort: ${esc(c.priceUSD)} (USD, nur zur Info, nicht im Sammlungswert).`:""}${c.priceRef?" Referenzpreis von der internationalen Ausgabe.":""}</p>`:""}
      ${frame?`<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Mein Foto / Video-Frame anzeigen</summary><img src="${frame}" alt="Eigenes Foto der Karte" style="width:100%;border-radius:8px;margin-top:6px"></details>`:""}</div>
    <div><h2 style="margin:0 0 4px">${flag(it.lang,false)} ${esc(dName(it,c))}${deName(it,c)?` <span style="font-weight:500;color:var(--ink2)">· ${esc(deName(it,c))}</span>`:""}</h2>
     <div class="muted">${esc([dName(it,c)!==c.name?c.name+" ("+c.lang.toUpperCase()+"-Katalog)":"",c.names?.en].filter(x=>x&&x!==dName(it,c)).join(" · "))}${c.speciesApprox?' <span class="small">(deutscher/englischer Name abgeleitet aus dem Artnamen – keine deutsche Ausgabe gefunden)</span>':""}</div>
@@ -1228,7 +1285,7 @@ async function openDetail(uidv){
     <div class="row" style="margin-top:12px"><button class="btn pri" id="dSave">Speichern</button><button class="btn" id="dPrice">Preis aktualisieren</button><button class="btn" id="dCopy">Als weitere Variante anlegen</button><span class="grow"></span><button class="btn danger" id="dDel">Löschen</button></div>
     <p class="small muted">Hinweis: Der API-Preis ist Cardmarkets aggregierter Price Guide (Trend/Ø30) und nicht nach Zustand oder Sprache gefiltert. Für einen echten NM-Preis den Cardmarket-Button nutzen und den Wert oben manuell eintragen.</p>
    </div></div>`);
-  resolveImage(c,"high").then(r=>{const n=$("#imgSrcNote",m);if(n) n.textContent=r?`Bild: ${r.src}`:(it.hasFrame?"Bild: Video-Frame (keine Bildquelle hat diese Karte)":"kein Bild verfügbar");}).catch(()=>{});
+  resolveImage(c,"high").then(r=>{const n=$("#imgSrcNote",m);if(n) n.textContent=it.ownImage?"Bild: eigenes Bild":r?`Bild: ${r.src}`:(it.hasFrame?"Bild: Video-Frame (keine Bildquelle hat diese Karte) – oben kannst du ein eigenes Bild einfügen":"kein Bild gefunden – oben kannst du ein eigenes Bild einfügen");}).catch(()=>{});
   m.querySelectorAll("[data-open2]").forEach(a=>a.onclick=e=>{e.preventDefault();m.remove();openDetail(a.dataset.open2);});
   $("#dSave",m).onclick=async()=>{
     for(const el of $$("#editForm [name]",m)){const path=el.name.split(".");let v=el.value;
@@ -1241,6 +1298,10 @@ async function openDetail(uidv){
     await saveItem(it);toast("Gespeichert.","ok");m.remove();render();};
   $("#dPrice",m).onclick=async()=>{try{busy("Preis wird abgerufen …",.5);await ensureCatalog(c.lang,c.id,{refresh:true});busy(null);m.remove();openDetail(uidv);render();}catch(e){busy(null);toast(germanError(e),"err");}};
   $("#dCopy",m).onclick=async()=>{const n=newItem(it.catalogKey,it.catalogLang,it.lang,it.variant==="normal"?"reverse":"normal");await saveItem(n);m.remove();openDetail(n.uid);render();};
+  $("#ownImg",m).onchange=async e=>{const f=e.target.files[0];if(!f) return;
+    try{const d=await shrinkPhoto(f,800);await dbPut("frames",d,"own:"+it.uid);frameCache.delete("own:"+it.uid);it.ownImage=true;await saveItem(it);toast("Eigenes Bild gespeichert.","ok");m.remove();openDetail(it.uid);render();}
+    catch(err){toast("Das Bild konnte nicht gelesen werden.","err");}};
+  if($("#ownDel",m)) $("#ownDel",m).onclick=async()=>{await dbDel("frames","own:"+it.uid);frameCache.delete("own:"+it.uid);it.ownImage=false;await saveItem(it);m.remove();openDetail(it.uid);render();};
   $("#dDel",m).onclick=async()=>{if(confirm(`„${c.name}“ (${it.qty}×) wirklich löschen? Das lässt sich nur über ein Backup rückgängig machen.`)){await deleteItem(it.uid);m.remove();toast("Gelöscht.");render();}};
 }
 
@@ -1307,6 +1368,12 @@ function bindView(){
           const ids=new Set(x.candidates.map(c=>c.id));
           x.candidates=[...found.filter(f=>!ids.has(f.id)),...x.candidates].slice(0,9);x.choice=found.length===1?0:null;render();
         }catch(err){toast(germanError(err),"err");}}
+      else if(act==="review-manual"){const box=t.closest("[data-ri]");const x=S.review.items[Number(box.dataset.ri)];
+        const set=$("[data-rf=mset]",box).value.trim(),num=$("[data-rf=mnum]",box).value.trim(),name=$("[data-rf=mname]",box).value.trim()||x.recognized?.name||"";
+        if(!name){toast("Bitte mindestens einen Namen eintragen (Feld „oder Name“).");return;}
+        const apiLang=LANG[x.lang]?.api||"en";
+        x.candidates.unshift({id:`man-${uid().slice(0,8)}`,lang:apiLang,name,nameEN:null,localId:num||"",set:{id:set||null,name:set||"unbekannt"},rarity:null,image:x.frame||null,score:1,custom:true,manual:true,source:"eigene Angaben"});
+        x.choice=0;render();}
       else if(act==="check-start"){const mode=$("#ckMode").value,min=Number($("#ckMin").value)||0,auto=$("#ckAuto").value==="1";S.ui.ckMin=min;S.ui.ckAuto=auto;
         const q=buildQueue(mode,min,S.settings.nmMaxAge);if(!q.length){toast("Keine Karten für diese Auswahl.");return;}
         S.check={queue:q,i:0,auto,saved:0,none:0,skipped:0};nextCheck();}
@@ -1362,7 +1429,7 @@ async function cacheAllImages(){
   busy(null);toast(`Bilder offline gespeichert${miss?` – für ${miss/2|0} Karten gibt es in keiner Quelle ein Bild (dort bleibt der Video-Frame)`:""}.`,miss?"":"ok");render();
 }
 async function refreshCatalog(){
-  const keys=[...S.catalog.keys()];let err=0;
+  const keys=[...S.catalog.keys()].filter(k=>!k.startsWith("x:"));let err=0; // eigene Einträge (Recherche) bleiben unverändert
   await pool(keys,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"),{refresh:true});}catch(e){err++;throw e;}},(d,n)=>busy(`Katalog ${d}/${n} …`,d/n));
   busy(null);toast(`Katalog aktualisiert${err?` (${err} Fehler)`:""}. Deine eigenen Angaben wurden nicht verändert.`,err?"err":"ok");render();
 }
