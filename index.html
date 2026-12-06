@@ -965,7 +965,7 @@ function render(){
   bindView();hydrateImages(m);
 }
 function backupBanner(){
-  if(!S.items.length) return "";
+  if(!S.items.length||SYNC.token) return ""; // mit GitHub-Sync liegt die Sammlung zusätzlich im Gist
   const last=S.meta.lastBackup;const days=last?Math.floor((Date.now()-new Date(last))/864e5):null;
   if(days!=null&&days<S.settings.backupDays) return "";
   return `<div class="banner"><span>${last?`Letztes Backup vor ${days} Tagen.`:"Noch kein Backup erstellt."} Daten liegen nur in diesem Browser.</span><button class="btn sm" data-act="export-json">Jetzt sichern</button></div>`;
