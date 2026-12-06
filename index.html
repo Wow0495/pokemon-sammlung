@@ -772,7 +772,8 @@ async function loadImg(img){
   if(img.dataset.remote==="1"&&url){ // fremde Set-/Kandidatenbilder: nur anzeigen, nicht dauerhaft speichern
     if(imgURLs.has(url)){img.src=imgURLs.get(url);return;}
     const b=await dbGet("images",url);if(b){img.src=URL.createObjectURL(b);return;}
-    if(navigator.onLine){img.src=url;img.onerror=()=>{img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));};}
+    if(navigator.onLine){const alts=(()=>{try{return JSON.parse(img.dataset.alts||"[]")}catch(e){return []}})();
+      img.onerror=()=>{const n=alts.shift();if(n){img.src=n;return;}img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));};img.src=url;}
     return;
   }
   const own=img.dataset.own;
@@ -807,6 +808,12 @@ function imageCandidates(c,size="low"){
     const ps=ptcgSet(c.set.id);if(ps) for(const n of nums) out.push({url:`https://images.pokemontcg.io/${ps}/${n}${size==="low"?"":"_hires"}.png`,src:"pokemontcg.io"+en});
     const ab=c.set.abbr;if(ab) for(const n of nums) out.push({url:`${LIM}/tpci/${ab}/${ab}_${n}_R_EN_${sz}.png`,src:"Limitless TCG"+en});}
   return out;
+}
+/** Vorschaubilder für Kandidaten in der Prüfliste: dieselbe Quellen-Kette wie in der Sammlung */
+function candImageURLs(c){
+  if(c.custom) return c.image?[c.image]:[];
+  const lang=String(c.lang||"").toLowerCase();
+  return [...new Set(imageCandidates({...c,lang},"low").map(x=>x.url))];
 }
 async function resolveImage(c,size="low"){
   const mk=`imgsrc:${c.key}:${size}`;const known=await dbGet("meta",mk);
@@ -1200,7 +1207,7 @@ function reviewView(){
      <div><div class="row">${flag(x.lang)}<strong>${esc(x.recognized?.name||(R.source?.photos?"Foto "+(i+1):"?"))}</strong>${x.recognized?.num?`<span class="small muted">gelesen: ${esc((x.recognized?.set||"")+" "+x.recognized.num+(x.recognized?.total?"/"+x.recognized.total:""))}</span>`:""}
        <span class="conf ${confClass(x.confidence)}">${Math.round((x.confidence||0)*100)} %</span>${x.needsReview?'<span class="badge warn">prüfen</span>':'<span class="badge good">sicher</span>'}</div>
        ${x.reasons?.length?`<div class="small muted">${x.reasons.map(esc).join(" · ")}</div>`:""}
-       <div class="cands">${x.candidates.map((c,ci)=>`<div class="cand ${x.choice===ci?"sel":""}" data-cand="${ci}"><div class="img">${c.image?`<img data-src="${esc(c.custom?c.image:c.image+"/low.webp")}" data-remote="1" alt="${esc(c.name)}">`:'<span class="small muted">kein Bild</span>'}</div><div><strong>${esc(c.name)}</strong>${c.nameEN&&c.nameEN!==c.name?`<br><span class="muted">${esc(c.nameEN)}</span>`:""}</div><div class="muted">${esc(c.set?.name||c.id)} · ${esc(c.localId)}</div><div class="muted">${esc(c.rarity||"")} · ${Math.round((c.score||0)*100)} %${c.catalogFallback?" · Daten aus JP-Ausgabe":""}${c.custom?` · Quelle: ${esc(c.source)}`:""}</div></div>`).join("")}
+       <div class="cands">${x.candidates.map((c,ci)=>`<div class="cand ${x.choice===ci?"sel":""}" data-cand="${ci}"><div class="img">${(u=>u.length?`<img data-src="${esc(u[0])}" data-alts="${esc(JSON.stringify(u.slice(1)))}" data-remote="1" alt="${esc(c.name)}">`:'<span class="small muted">kein Bild</span>')(candImageURLs(c))}</div><div><strong>${esc(c.name)}</strong>${c.nameEN&&c.nameEN!==c.name?`<br><span class="muted">${esc(c.nameEN)}</span>`:""}</div><div class="muted">${esc(c.set?.name||c.id)} · ${esc(c.localId)}</div><div class="muted">${esc(c.rarity||"")} · ${Math.round((c.score||0)*100)} %${c.catalogFallback?" · Daten aus JP-Ausgabe":""}${c.custom?` · Quelle: ${esc(c.source)}`:""}</div></div>`).join("")}
          <div class="cand ${x.choice==null?"sel":""}" data-cand="none" style="display:flex;align-items:center;justify-content:center;text-align:center">nicht übernehmen</div></div>
        <div class="row small"><label>Sprache der Karte <select data-rf="lang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===x.lang?"selected":""}>${l.label}</option>`).join("")}</select></label>
          <label>Variante <select data-rf="variant"><option value="">automatisch</option>${opts(Object.keys(VARIANTS),x.variant,v=>VARIANTS[v])}</select></label>
