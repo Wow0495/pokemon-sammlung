@@ -90,6 +90,15 @@ tr.click:hover td{background:var(--surface2)}
 @media (max-width:720px){.detail{grid-template-columns:1fr}}
 .detail.checkview{grid-template-columns:minmax(150px,230px) 1fr}
 @media (max-width:720px){.detail.checkview{grid-template-columns:110px 1fr;gap:12px}.detail.checkview h2{font-size:18px}}
+.ckbar{margin-top:14px}.ckbar .banner{margin:0 0 10px}
+.ckform{display:grid;grid-template-columns:auto minmax(0,280px) auto;justify-content:start;gap:8px;align-items:stretch}
+.ckform #ckPrice{width:100%;min-width:0;font-size:18px}
+.kv dd{overflow-wrap:anywhere}
+@media (max-width:760px){
+  .ckacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ckacts .btn{white-space:normal;min-width:0;width:100%;text-align:center;line-height:1.2}
+  .ckacts a{grid-column:1/-1;text-align:center}
+}
 .syncstate{font-size:11px;font-weight:600;color:#cfe;opacity:.9;margin-left:6px;white-space:nowrap}
 .syncstate.err{color:#ffb4a8}
 .flag{display:inline-flex;align-items:center;gap:4px;vertical-align:middle;font-weight:700}
@@ -428,9 +437,12 @@ tr.click:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 50%,tra
   .review .row.small{gap:6px}
   .review [data-rf=mset],.review [data-rf=mnum],.review [data-rf=mname]{width:auto!important;flex:1 1 30%}
   /* Preischeck: Eingabe klebt über der Tab-Leiste */
-  #ckForm{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:5;background:var(--surface);padding:10px;margin:12px -10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:8px}
-  #ckForm [data-act=check-open]{grid-column:1/-1}
-  #ckPrice{width:100%!important;font-size:20px!important}
+  /* Preis über die ganze Breite, darunter Speichern + Cardmarket nebeneinander */
+  #ckForm{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:5;background:var(--surface);padding:10px;margin:0 -10px;border-top:1px solid var(--line);
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #ckForm #ckPrice{grid-column:1/-1;order:-1;width:100%;font-size:22px;padding:10px 14px;text-align:center}
+  #ckForm .btn{width:100%;white-space:normal;line-height:1.2;text-align:center;font-size:14px}
+  #ckForm .btn.pri{order:0}#ckForm [data-act=check-open]{order:1}
   /* Hinweise & Fortschritt über der Tab-Leiste */
   #toasts{left:12px;right:12px;top:auto;bottom:calc(80px + env(safe-area-inset-bottom));max-width:none}
   #busy{bottom:calc(80px + env(safe-area-inset-bottom));min-width:0;width:calc(100% - 24px)}
@@ -1243,14 +1255,16 @@ function viewCheck(){
     <div class="row" style="margin:6px 0 14px"><span class="badge" style="font-size:14px">${flag(it.lang,false)} ${esc(LANG[it.lang]?.label||it.lang)}</span><span class="badge" style="font-size:14px">${esc(VARIANTS[it.variant])}</span><span class="badge" style="font-size:14px">Near Mint</span>${qty>1?`<span class="badge q" style="font-size:14px">×${qty}</span>`:""}</div>
     <dl class="kv"><dt>API-Richtwert</dt><dd>${fmtEur(api)} <span class="small muted">(Trend, alle Sprachen/Zustände)</span></dd>
      <dt>Letzter NM-Check</dt><dd>${lc?(lc.noOffer?`kein Angebot (${fmtDate(lc.d)})`:`${fmtEur(lc.v)} am ${fmtDate(lc.d)}`):"noch nie"}</dd></dl>
+   </div></div>
+   <div class="ckbar">
     ${!c.idProduct?`<p class="small banner">Für diese Karte kennt die API keine Cardmarket-Produkt-ID – es öffnet sich die Cardmarket-Suche.</p>`:""}
     ${isRefPrice(it)?`<p class="small banner">${esc(LANG[it.lang]?.label)}e Karte: verlinkt ist das Produkt der ${esc(c.lang.toUpperCase())}-Ausgabe mit Sprachfilter ${esc(LANG[it.lang]?.label)}. Findest du dort nichts, über die Suche probieren.</p>`:""}
-    <form id="ckForm" class="row" style="margin-top:14px" autocomplete="off">
+    <form id="ckForm" class="ckform" autocomplete="off">
       <button type="button" class="btn" data-act="check-open">Cardmarket öffnen ↗</button>
-      <input type="text" inputmode="decimal" id="ckPrice" placeholder="günstigster NM-Preis €" style="width:190px;font-size:18px" value="">
+      <input type="text" inputmode="decimal" enterkeyhint="done" id="ckPrice" placeholder="günstigster NM-Preis €" value="">
       <button class="btn pri" type="submit">Speichern &amp; weiter ⏎</button></form>
-    <div class="row" style="margin-top:10px"><button class="btn" data-act="check-back" ${C.i?"":"disabled"}>← Zurück</button><button class="btn" data-act="check-none">Kein NM-Angebot</button><button class="btn" data-act="check-skip">Überspringen (Esc)</button><a class="small" href="${esc(S.settings.cmSearchTemplate.replace("{name}",encodeURIComponent(c.names?.en||c.name||"")).replace(/\{\w+\}/g,""))}" target="cardmarket">Cardmarket-Suche</a></div>
-   </div></div></div>`;
+    <div class="row ckacts" style="margin-top:10px"><button class="btn" data-act="check-back" ${C.i?"":"disabled"}>← Zurück</button><button class="btn" data-act="check-none">Kein NM-Angebot</button><button class="btn" data-act="check-skip">Überspringen (Esc)</button><a class="small" href="${esc(S.settings.cmSearchTemplate.replace("{name}",encodeURIComponent(c.names?.en||c.name||"")).replace(/\{\w+\}/g,""))}" target="cardmarket">Cardmarket-Suche</a></div>
+   </div></div>`;
 }
 async function checkSave(kind){
   const C=S.check;const k=C.queue[C.i];const items=checkGroups().get(k)||[];const d=today();
