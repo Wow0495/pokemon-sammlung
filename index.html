@@ -253,6 +253,8 @@ tr.click:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 50%,tra
 /* Detail, Prüfliste */
 .modal>.box{border-radius:22px;border-top:6px solid var(--accent)}
 .detail .img{box-shadow:0 10px 30px rgba(10,16,40,.3)}
+.noimg{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;height:100%;min-height:120px;aspect-ratio:63/88;padding:10px;text-align:center;color:var(--ink2);font-size:13px;border:2px dashed currentColor;border-radius:8px;opacity:.75}
+.noimg small{font-size:11px}
 .imgtools{margin-top:8px}.imgtools>summary{cursor:pointer;color:var(--ink2);padding:6px 0;min-height:32px}
 .cand{border-radius:12px}.cand.sel{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
 .empty h2{font-size:26px}
@@ -779,10 +781,17 @@ async function loadImg(img){
   const own=img.dataset.own;
   if(own){const o=await frameOf("own:"+own);if(o){img.src=o;img.title="Eigenes Bild";return;}}
   const key=img.dataset.key;
-  if(key){const c=S.catalog.get(key);const r=c?await resolveImage(c,img.dataset.size||"low"):null;if(r){img.src=r.url;if(r.src!=="TCGdex")img.title="Bild: "+r.src;return;}}
+  if(key){const c=S.catalog.get(key);const r=c?await resolveImage(c,img.dataset.size||"low"):null;if(r){img.src=r.url;if(r.src!=="TCGdex")img.title="Bild: "+r.src;return;}
+    // Speichern ging nicht (z. B. Netz wackelt oder Server ohne CORS) – Online-Quellen direkt anzeigen
+    if(c&&navigator.onLine){const alts=imageCandidates(c,img.dataset.size||"low");if(alts.length){
+      img.onerror=()=>{const n=alts.shift();if(n){img.src=n.url;img.title="Bild: "+n.src;return;}img.onerror=null;noImage(img,fb);};const f=alts.shift();img.src=f.url;img.title="Bild: "+f.src;return;}}}
   else{try{const u=url?await cacheImage(url):null;if(u){img.src=u;return;}}catch(e){}}
-  if(fb){const f=await frameOf(fb);if(f){img.src=f;img.title="Referenz-Frame aus dem Video (kein API-Bild)";return;}}
-  img.alt="Kein Bild";img.replaceWith(Object.assign(document.createElement("span"),{className:"muted small",textContent:"kein Bild"}));
+  noImage(img,fb);
+}
+/** Kein Online-Bild: Platzhalter statt abfotografiertem Frame (der Frame bleibt nur in den Details unter „Mein Foto“) */
+async function noImage(img,fb){
+  if(img.dataset.allowFrame==="1"&&fb){const f=await frameOf(fb);if(f){img.src=f;img.title="Video-Frame (kein Online-Bild)";return;}}
+  const d=document.createElement("span");d.className="noimg";d.innerHTML=`<b>Kein Online-Bild</b><small>Details öffnen → „Bild suchen & einfügen“</small>`;img.replaceWith(d);
 }
 function hydrateImages(root=document){$$("img[data-src],img[data-fb],img[data-key],img[data-own]",root).forEach(i=>io.observe(i));}
 /* Bildquellen-Kette: TCGdex → Limitless TCG → pokemontcg.io (→ Video-Frame in loadImg) */
@@ -818,14 +827,15 @@ function candImageURLs(c){
 async function resolveImage(c,size="low"){
   const mk=`imgsrc:${c.key}:${size}`;const known=await dbGet("meta",mk);
   if(known?.url){try{return {url:await cacheImage(known.url),src:known.src};}catch(e){}}
-  if(known?.none&&Date.now()-known.t<7*864e5&&(c.altChecked||!altLangOf(c.lang))) return null;
+  if(known?.none&&known.v===2&&Date.now()-known.t<3*864e5&&(c.altChecked||!altLangOf(c.lang))) return null;
+  let unsure=false; // Netzfehler/CORS ≠ „Bild gibt es nicht“
   for(let pass=0;pass<2;pass++){
-    for(const cand of imageCandidates(c,size)){try{const u=await cacheImage(cand.url);await dbPut("meta",{url:cand.url,src:cand.src},mk);return {url:u,src:cand.src};}catch(e){}}
+    for(const cand of imageCandidates(c,size)){try{const u=await cacheImage(cand.url);if(!u){unsure=true;continue;}await dbPut("meta",{url:cand.url,src:cand.src},mk);return {url:u,src:cand.src};}catch(e){if(!/^HTTP 4\d\d$/.test(e.message)) unsure=true;}}
     if(pass===0&&!c.custom&&!c.altChecked&&altLangOf(c.lang)&&navigator.onLine) await findAltImage(c);else break;
   }
   // Bildserver ohne Freigabe zum Speichern (CORS): direkt anzeigen, dann aber nur online
   const dir=imageCandidates(c,size).find(x=>x.direct);if(dir&&navigator.onLine) return {url:dir.direct,src:dir.src+" (nur online)",remote:true};
-  if(navigator.onLine) await dbPut("meta",{none:true,t:Date.now()},mk);
+  if(navigator.onLine&&!unsure) await dbPut("meta",{none:true,v:2,t:Date.now()},mk);
   return null;
 }
 const frameCache=new Map();
