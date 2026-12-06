@@ -594,7 +594,7 @@ async function syncInit(){
   S.meta.tomb=await dbGet("meta","tombstones")||{};SYNC.state=SYNC.token?"bereit":"aus";
 }
 function syncPayload(){return {format:"pokemon-register-sync",schemaVersion:SCHEMA_VERSION,updatedAt:new Date().toISOString(),device:SYNC.deviceId,
-  items:S.items,tombstones:S.meta.tomb||{},prices:[...S.prices.values()].map(p=>({key:p.key,history:p.history||[]})),valueHistory:S.meta.valueHistory||[],
+  items:S.items,tombstones:S.meta.tomb||{},prices:[...S.prices.values()].map(p=>({key:p.key,history:p.history||[],latest:p.latest||null,fetchedAt:p.fetchedAt||null})),valueHistory:S.meta.valueHistory||[],
   customCatalog:[...S.catalog.values()].filter(c=>c.custom),pokedex:S.dex?.have||{}};}
 async function findOrCreateGist(){
   if(SYNC.gistId) return SYNC.gistId;
@@ -627,9 +627,15 @@ async function mergeRemote(rem){
   for(const [u,l] of local){const r=remote.get(u);if(!r||(l.updatedAt||"")>(r.updatedAt||"")) res.localNewer=true;}
   for(const u of Object.keys(S.meta.tomb||{})) if(!(rem.tombstones||{})[u]) res.localNewer=true;
   S.items=[...local.values()];S.meta.tomb=tomb;await dbPut("meta",tomb,"tombstones");
-  for(const rp of rem.prices||[]){const p=S.prices.get(rp.key)||{key:rp.key,history:[]};const m=new Map((p.history||[]).map(h=>[h.d,h]));let add=0;
+  // Preise: Verlauf zusammenführen, aktueller Cardmarket-Stand – der neuere Abruf gewinnt
+  const remP=new Map((rem.prices||[]).map(rp=>[rp.key,rp]));
+  for(const rp of remP.values()){const p=S.prices.get(rp.key)||{key:rp.key,history:[]};const m=new Map((p.history||[]).map(h=>[h.d,h]));let add=0;
     for(const h of rp.history||[]) if(!m.has(h.d)){m.set(h.d,h);add++;}
-    if(add){p.history=[...m.values()].sort((a,b)=>a.d.localeCompare(b.d));S.prices.set(rp.key,p);await dbPut("prices",p);}}
+    if(add) p.history=[...m.values()].sort((a,b)=>a.d.localeCompare(b.d));
+    if(rp.latest&&(!p.latest||(rp.fetchedAt||"")>(p.fetchedAt||""))){p.latest=rp.latest;p.fetchedAt=rp.fetchedAt;add++;}
+    if(add){S.prices.set(rp.key,p);await dbPut("prices",p);res.changed++;}}
+  for(const p of S.prices.values()){const rp=remP.get(p.key);
+    if(p.latest&&(!rp||!rp.latest||(p.fetchedAt||"")>(rp.fetchedAt||""))) res.localNewer=true;}
   // Pokédex: pro Nummer gewinnt die neuere Änderung
   const dh=S.dex.have,rd=rem.pokedex||{};let dexCh=0;
   for(const [n,r] of Object.entries(rd)) if(!dh[n]||(r.at||"")>(dh[n].at||"")){dh[n]=r;dexCh++;}
@@ -911,7 +917,10 @@ function defaultVariant(c){
 }
 function isRefPrice(item){const l=LANG[item.lang];if(S.catalog.get(item.catalogKey)?.priceRef) return true;return !!(l&&item.catalogLang&&item.catalogLang!==l.api);}
 function priceInfo(item){
-  const c=S.catalog.get(item.catalogKey);const p=S.prices.get(item.catalogKey);const cm=p?.latest;
+  const c=S.catalog.get(item.catalogKey);const p=S.prices.get(item.catalogKey);
+  // Ohne eigenen Abruf (z. B. nur per Sync erhalten): letzten Eintrag aus dem Preisverlauf nehmen
+  const lh=!p?.latest&&p?.history?.length?p.history.at(-1):null;
+  const cm=p?.latest||(lh?{updated:lh.d,low:lh.low,trend:lh.trend,avg30:lh.avg30,"low-holo":lh.lowHolo,"trend-holo":lh.trendHolo,"avg30-holo":lh.avg30Holo}:null);
   const holo=item.variant==="reverse"||(item.variant==="holo"&&c?.variants?.normal);
   const trend=cm?(holo?cm["trend-holo"]:cm.trend):null, avg30=cm?(holo?cm["avg30-holo"]:cm.avg30):null, low=cm?(holo?cm["low-holo"]:cm.low):null;
   // Feste Regel: 1) NM-Check (günstigstes NM-Angebot in der Kartensprache) 2) sonst Cardmarket-Ab-Preis als vorsichtige Schätzung
