@@ -253,6 +253,7 @@ tr.click:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 50%,tra
 /* Detail, Prüfliste */
 .modal>.box{border-radius:22px;border-top:6px solid var(--accent)}
 .detail .img{box-shadow:0 10px 30px rgba(10,16,40,.3)}
+.imgtools{margin-top:8px}.imgtools>summary{cursor:pointer;color:var(--ink2);padding:6px 0;min-height:32px}
 .cand{border-radius:12px}.cand.sel{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
 .empty h2{font-size:26px}
 .empty::before{content:"";display:block;width:84px;height:84px;margin:0 auto 14px;border-radius:50%;background:var(--holo);opacity:.8;filter:blur(.3px);
@@ -554,7 +555,8 @@ async function deleteItem(uidv){await dbDel("items",uidv);await dbDel("frames",u
 
 /* ===================== Sync zwischen Geräten über GitHub (geheimer Gist) =====================
    Synchronisiert werden: meine Einträge (items), Löschungen, Preisverlauf, Wertverlauf.
-   Nicht synchronisiert: Katalogdaten/Bilder (lädt jedes Gerät selbst von TCGdex), eigene Fotos/Video-Frames.
+   Außerdem eigene Bilder (zweite Gist-Datei, siehe syncOwnImages).
+   Nicht synchronisiert: Katalogdaten/Bilder (lädt jedes Gerät selbst von TCGdex), Video-Frames.
    Zusammenführen: pro Eintrag gewinnt die neuere Änderung (updatedAt); Löschungen als Grabsteine (tombstones). */
 const GIST_DESC="Pokémon-Sammlung Sync (pokemon-register) – bitte nicht löschen";
 const GIST_FILE="sammlung-sync.json";
@@ -584,6 +586,7 @@ async function findOrCreateGist(){
 }
 async function pullRemote(){
   const g=await ghFetch(`/gists/${SYNC.gistId}`);const f=g.files&&g.files[GIST_FILE];if(!f) return null;
+  SYNC.gistFiles=g.files;
   let txt=f.content;if(f.truncated){const r=await fetch(f.raw_url);if(!r.ok) throw new Error("Sync-Datei konnte nicht vollständig geladen werden.");txt=await r.text();}
   try{return JSON.parse(txt);}catch(e){throw new Error("Sync-Datei auf GitHub ist beschädigt.");}
 }
@@ -612,6 +615,22 @@ async function mergeRemote(rem){
   S.meta.valueHistory=[...vh.values()].sort((a,b)=>a.d.localeCompare(b.d));await dbPut("meta",S.meta.valueHistory,"valueHistory");
   return res;
 }
+/** Eigene Bilder liegen in einer zweiten Gist-Datei. Maßgeblich ist item.ownImageAt (kommt mit dem neueren Eintrag). */
+const IMG_FILE="eigene-bilder.json";
+async function syncOwnImages(){
+  const f=SYNC.gistFiles&&SYNC.gistFiles[IMG_FILE];let rem={};
+  if(f){let t=f.content;if(f.truncated){const r=await fetch(f.raw_url);t=r.ok?await r.text():"{}";}try{rem=JSON.parse(t)||{};}catch(e){rem={};}}
+  const st=await dbGet("meta","ownStamps")||{};const out={};let changed=0,push=!!SYNC.imgDirty;
+  for(const it of S.items){const k="own:"+it.uid,r=rem[it.uid];
+    if(!it.ownImage){if(st[it.uid]||await frameOf(k)){await dbDel("frames",k).catch(()=>{});frameCache.delete(k);delete st[it.uid];changed++;}if(r) push=true;continue;}
+    const target=it.ownImageAt||"0",loc=await frameOf(k);
+    if(loc&&(st[it.uid]===target||!(r&&r.t===target))){if(!st[it.uid]) st[it.uid]=target;out[it.uid]={t:st[it.uid],d:loc};if(!r||r.t!==st[it.uid]) push=true;}
+    else if(r){await dbPut("frames",r.d,k);frameCache.delete(k);st[it.uid]=r.t;out[it.uid]=r;changed++;}}
+  for(const u of Object.keys(rem)) if(!out[u]) push=true;
+  await dbPut("meta",st,"ownStamps");
+  if(push){await ghFetch(`/gists/${SYNC.gistId}`,{method:"PATCH",body:JSON.stringify({files:{[IMG_FILE]:{content:JSON.stringify(out)}}})});}
+  SYNC.imgDirty=false;return changed;
+}
 function setSync(state,msg=""){SYNC.state=state;SYNC.msg=msg;const el=$("#syncState");if(!el) return;
   const t={aus:"",bereit:"☁ Sync bereit",laeuft:"☁ synchronisiere …",ok:`☁ synchron ${SYNC.last?new Date(SYNC.last).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):""}`,offline:"☁ offline – später",fehler:"⚠ Sync-Fehler"}[state]||"";
   el.textContent=t;el.title=msg||t;el.classList.toggle("err",state==="fehler");}
@@ -626,8 +645,9 @@ async function syncNow(){
     const missing=[...new Set(S.items.map(i=>i.catalogKey))].filter(k=>!S.catalog.has(k)&&!k.startsWith("x:"));
     if(missing.length){let err=0;await pool(missing,S.settings.concurrency,async k=>{const [l,...r]=k.split(":");try{await ensureCatalog(l,r.join(":"));}catch(e){err++;}},(d,n)=>busy(`Sync: Kartendaten ${d}/${n} …`,d/n));busy(null);}
     if(localNewer||SYNC.dirty) await ghFetch(`/gists/${SYNC.gistId}`,{method:"PATCH",body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify(syncPayload())}}})});
+    const imgChanged=await syncOwnImages();
     SYNC.dirty=false;SYNC.last=new Date().toISOString();await dbPut("meta",SYNC.last,"lastSync");setSync("ok");
-    if(changed||missing.length){render();if(changed) toast(`Sync: ${changed} Änderungen von einem anderen Gerät übernommen.`,"ok");}
+    if(changed||missing.length||imgChanged){render();if(changed) toast(`Sync: ${changed} Änderungen von einem anderen Gerät übernommen.`,"ok");}
   }catch(e){setSync("fehler",germanError(e));if(!syncNow.warned){toast(germanError(e),"err");syncNow.warned=true;}}
   finally{SYNC.busy=false;if(SYNC.dirty&&SYNC.state!=="fehler"){clearTimeout(SYNC.timer);SYNC.timer=setTimeout(syncNow,4000);}}
 }
@@ -803,6 +823,25 @@ async function resolveImage(c,size="low"){
 }
 const frameCache=new Map();
 async function frameOf(u){if(frameCache.has(u)) return frameCache.get(u);const f=await dbGet("frames",u);frameCache.set(u,f||null);return f||null;}
+/* Eigene Bilder (z. B. aus der Google-Bildersuche) */
+function imgSearchURL(it,c){
+  const promo=/-P$|promo/i.test(c.set?.id||"");
+  const nr=!c.localId?"":promo?`${c.localId}/${c.set.id}`:c.set?.official&&/^\d+$/.test(String(c.localId))?`${c.localId}/${String(c.set.official).padStart(3,"0")}`:c.localId;
+  const q=[c.name,c.names?.en&&c.names.en!==c.name?c.names.en:"",nr,promo?"Promo":c.set?.abbr||c.set?.name||"",
+    {ja:"ポケモンカード",ko:"포켓몬 카드","zh-cn":"宝可梦 卡牌","zh-tw":"寶可夢 卡牌"}[String(it.lang||"").toLowerCase()]||"Pokemon card"].filter(Boolean).join(" ");
+  return "https://www.google.com/search?udm=2&q="+encodeURIComponent(q);
+}
+async function fetchImageBlob(u){
+  try{const r=await fetch(u,{mode:"cors"});if(r.ok){const b=await r.blob();if(b.type.startsWith("image/")) return b;}}catch(e){}
+  // manche Bildserver erlauben nur <img> mit CORS-Kopfzeile
+  return await new Promise((ok,no)=>{const im=new Image();im.crossOrigin="anonymous";im.onload=()=>{try{const cv=document.createElement("canvas");cv.width=im.naturalWidth;cv.height=im.naturalHeight;
+    cv.getContext("2d").drawImage(im,0,0);cv.toBlob(b=>b?ok(b):no(new Error("kein Bild")),"image/jpeg",.9);}catch(e){no(e);}};im.onerror=()=>no(new Error("kein Bild"));im.src=u;});
+}
+async function setOwnImage(it,blob){
+  const d=await shrinkPhoto(blob,640);await dbPut("frames",d,"own:"+it.uid);frameCache.delete("own:"+it.uid);
+  it.ownImage=true;it.ownImageAt=new Date().toISOString();await saveItem(it);
+  const st=await dbGet("meta","ownStamps")||{};st[it.uid]=it.ownImageAt;await dbPut("meta",st,"ownStamps");SYNC.imgDirty=true;
+}
 function imgTag(c,item,size="low",cls=""){
   return `<img class="${cls}" alt="${esc(c?.name||"Karte")}" ${item?.ownImage?`data-own="${esc(item.uid)}"`:""} ${c?.key?`data-key="${esc(c.key)}" data-size="${size}"`:""} ${item?.hasFrame?`data-fb="${esc(item.uid)}"`:""} loading="lazy">`;
 }
@@ -1385,7 +1424,13 @@ async function openDetail(uidv){
   const frame=it.hasFrame?await frameOf(it.uid):null;const dups=S.items.filter(i=>i.catalogKey===it.catalogKey&&i.uid!==it.uid);
   const L=(l)=>LANG[l]?.label||l;
   const m=modal(`<div class="detail"><div><div class="img" style="border-radius:12px">${imgTag(c,it,"high")}</div><p class="small muted" id="imgSrcNote" style="margin:4px 0 0"></p>
-     <div class="row small" style="margin-top:6px"><label class="btn sm">${it.ownImage?"Anderes eigenes Bild":"Eigenes Bild einfügen"}<input type="file" id="ownImg" accept="image/*" hidden></label>${it.ownImage?'<button class="btn sm" id="ownDel">Eigenes Bild entfernen</button>':""}</div>
+     <details id="imgTools" class="imgtools"><summary class="small">${it.ownImage?"Eigenes Bild ändern":"Bild fehlt oder falsch? Bild suchen & einfügen"}</summary>
+      <div class="row small" style="margin-top:6px"><a class="btn sm pri" href="${esc(imgSearchURL(it,c))}" target="_blank" rel="noopener">Google-Bildersuche</a>
+       <button class="btn sm" id="ownPaste">Kopiertes Bild einfügen</button>
+       <label class="btn sm">Datei / Foto<input type="file" id="ownImg" accept="image/*" hidden></label>
+       <button class="btn sm" id="ownLink">Bild-Link</button>
+       ${it.ownImage?'<button class="btn sm" id="ownDel">Eigenes Bild entfernen</button>':""}</div>
+      <p class="small muted" style="margin:6px 0 0">So geht's: Google-Bildersuche öffnen → passendes Bild antippen → gedrückt halten → „Bild kopieren“ → zurück zur App → „Kopiertes Bild einfügen“. Am Laptop geht auch Strg+V. Eigene Bilder werden mitsynchronisiert.</p></details>
      ${c.custom?`<p class="small muted">Kartendaten aus ${/^https:\/\//.test(c.sourceUrl||"")?`<a href="${esc(c.sourceUrl)}" target="_blank" rel="noopener">${esc(c.source)}</a>`:esc(c.source)} – TCGdex kennt diese Karte nicht.${c.priceUSD?` Rohpreis dort: ${esc(c.priceUSD)} (USD, nur zur Info, nicht im Sammlungswert).`:""}${c.priceRef?" Referenzpreis von der internationalen Ausgabe.":""}</p>`:""}
      ${frame?`<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Mein Foto / Video-Frame anzeigen</summary><img src="${frame}" alt="Eigenes Foto der Karte" style="width:100%;border-radius:8px;margin-top:6px"></details>`:""}</div>
    <div><h2 style="margin:0 0 4px">${flag(it.lang,false)} ${esc(dName(it,c))}${deName(it,c)?` <span style="font-weight:500;color:var(--ink2)">· ${esc(deName(it,c))}</span>`:""}</h2>
@@ -1433,7 +1478,8 @@ async function openDetail(uidv){
     <div class="row" style="margin-top:12px"><button class="btn pri" id="dSave">Speichern</button><button class="btn" id="dPrice">Preis aktualisieren</button><button class="btn" id="dCopy">Als weitere Variante anlegen</button><span class="grow"></span><button class="btn danger" id="dDel">Löschen</button></div>
     <p class="small muted">Hinweis: Der API-Preis ist Cardmarkets aggregierter Price Guide (Trend/Ø30) und nicht nach Zustand oder Sprache gefiltert. Für einen echten NM-Preis den Cardmarket-Button nutzen und den Wert oben manuell eintragen.</p>
    </div></div>`);
-  resolveImage(c,"high").then(r=>{const n=$("#imgSrcNote",m);if(n) n.textContent=it.ownImage?"Bild: eigenes Bild":r?`Bild: ${r.src}`:(it.hasFrame?"Bild: Video-Frame (keine Bildquelle hat diese Karte) – oben kannst du ein eigenes Bild einfügen":"kein Bild gefunden – oben kannst du ein eigenes Bild einfügen");}).catch(()=>{});
+  resolveImage(c,"high").then(r=>{const n=$("#imgSrcNote",m);if(n) n.textContent=it.ownImage?"Bild: eigenes Bild":r?`Bild: ${r.src}`:(it.hasFrame?"Bild: Video-Frame – keine Bildquelle hat diese Karte. Unten kannst du ein Bild suchen und einfügen.":"Kein Bild gefunden – unten kannst du eins suchen und einfügen.");
+    if(!r&&!it.ownImage){const d=$("#imgTools",m);if(d) d.open=true;}}).catch(()=>{});
   m.querySelectorAll("[data-open2]").forEach(a=>a.onclick=e=>{e.preventDefault();m.remove();openDetail(a.dataset.open2);});
   $("#dSave",m).onclick=async()=>{
     for(const el of $$("#editForm [name]",m)){const path=el.name.split(".");let v=el.value;
@@ -1446,10 +1492,23 @@ async function openDetail(uidv){
     await saveItem(it);toast("Gespeichert.","ok");m.remove();render();};
   $("#dPrice",m).onclick=async()=>{try{busy("Preis wird abgerufen …",.5);await ensureCatalog(c.lang,c.id,{refresh:true});busy(null);m.remove();openDetail(uidv);render();}catch(e){busy(null);toast(germanError(e),"err");}};
   $("#dCopy",m).onclick=async()=>{const n=newItem(it.catalogKey,it.catalogLang,it.lang,it.variant==="normal"?"reverse":"normal");await saveItem(n);m.remove();openDetail(n.uid);render();};
-  $("#ownImg",m).onchange=async e=>{const f=e.target.files[0];if(!f) return;
-    try{const d=await shrinkPhoto(f,800);await dbPut("frames",d,"own:"+it.uid);frameCache.delete("own:"+it.uid);it.ownImage=true;await saveItem(it);toast("Eigenes Bild gespeichert.","ok");m.remove();openDetail(it.uid);render();}
+  const takeOwn=async blob=>{
+    try{await setOwnImage(it,blob);toast("Bild gespeichert.","ok");removeModal(m);openDetail(it.uid);render();}
     catch(err){toast("Das Bild konnte nicht gelesen werden.","err");}};
-  if($("#ownDel",m)) $("#ownDel",m).onclick=async()=>{await dbDel("frames","own:"+it.uid);frameCache.delete("own:"+it.uid);it.ownImage=false;await saveItem(it);m.remove();openDetail(it.uid);render();};
+  $("#ownImg",m).onchange=e=>{const f=e.target.files[0];if(f) takeOwn(f);};
+  $("#ownPaste",m).onclick=async()=>{
+    try{if(!navigator.clipboard?.read) throw 0;const its=await navigator.clipboard.read();
+      for(const ci of its){const t=ci.types.find(x=>x.startsWith("image/"));if(t){takeOwn(await ci.getType(t));return;}}
+      toast("In der Zwischenablage ist kein Bild. Bild in der Suche gedrückt halten → „Bild kopieren“.","err");}
+    catch(e){toast("Einfügen nicht erlaubt – Bild stattdessen speichern und über „Datei / Foto“ wählen (oder Strg+V drücken).","err");}};
+  const onPaste=e=>{if(!m.isConnected){document.removeEventListener("paste",onPaste);return;}
+    const f=[...(e.clipboardData?.files||[])].find(x=>x.type.startsWith("image/"));if(f){e.preventDefault();takeOwn(f);}};
+  document.addEventListener("paste",onPaste);
+  $("#ownLink",m).onclick=async()=>{const u=(prompt("Adresse des Bildes einfügen (in der Suche: Bild gedrückt halten → „Bildadresse kopieren“):")||"").trim();
+    if(!/^https?:\/\//i.test(u)) return;
+    try{busy("Bild wird geladen …",.5);const b=await fetchImageBlob(u);busy(null);takeOwn(b);}
+    catch(e){busy(null);toast("Diese Website lässt das Übernehmen per Link nicht zu. Bitte „Bild kopieren“ oder das Bild speichern und über „Datei / Foto“ wählen.","err");}};
+  if($("#ownDel",m)) $("#ownDel",m).onclick=async()=>{await dbDel("frames","own:"+it.uid);frameCache.delete("own:"+it.uid);it.ownImage=false;it.ownImageAt=new Date().toISOString();await saveItem(it);SYNC.imgDirty=true;removeModal(m);openDetail(it.uid);render();};
   $("#dDel",m).onclick=async()=>{if(confirm(`„${c.name}“ (${it.qty}×) wirklich löschen? Das lässt sich nur über ein Backup rückgängig machen.`)){await deleteItem(it.uid);m.remove();toast("Gelöscht.");render();}};
 }
 
