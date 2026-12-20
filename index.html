@@ -137,6 +137,8 @@ tr.click:hover td{background:var(--surface2)}
 .cand{width:120px;border:2px solid var(--line);border-radius:10px;padding:4px;cursor:pointer;font-size:12px;background:var(--surface)}
 .cand.sel{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent)}
 .cand .img{border-radius:6px}
+.trendpanel{margin-bottom:14px}.trendrow{align-items:center}.trendrow .grow{min-width:0;overflow-wrap:anywhere}
+.trendside{display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:right;flex:none}.trendside .up{color:var(--good,#1c7c3a)}.trendside .down{color:var(--bad)}
 button.cand{font:inherit;font-size:12px;color:inherit;text-align:left}
 .addcands{flex-wrap:wrap!important;overflow:visible!important;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}.addcands .cand{width:auto;min-width:0;overflow-wrap:anywhere}
 .conf{font-weight:700;font-variant-numeric:tabular-nums}
@@ -527,7 +529,7 @@ const TYPE_ALIASES = {grass:"grass",pflanze:"grass",fire:"fire",feuer:"fire",wat
 const TYPE_DE = {grass:"Pflanze",fire:"Feuer",water:"Wasser",lightning:"Elektro",psychic:"Psycho",fighting:"Kampf",darkness:"Finsternis",metal:"Metall",dragon:"Drache",fairy:"Fee",colorless:"Farblos"};
 const STYLES = {pokedex:"Pokédex (Rot/Blau/Gelb)",pikachu:"Pikachu Elektro",holo:"Holo-Glanz (dunkel)",feuer:"Glurak Feuer (dunkel)",gameboy:"Retro Game Boy"};
 const DEFAULT_SETTINGS = {
-  style:"gameboy", theme:"system", nmMaxAge:30, backupDays:14, concurrency:3, includeRefPrices:true,
+  style:"gameboy", theme:"system", nmMaxAge:30, trendPct:15, trendEur:1, backupDays:14, concurrency:3, includeRefPrices:true,
   cmTemplate:"https://www.cardmarket.com/de/Pokemon/Products?idProduct={idProduct}&language={langId}&minCondition=2{reverse}",
   cmSearchTemplate:"https://www.cardmarket.com/de/Pokemon/Products/Search?searchString={name}"
 };
@@ -587,7 +589,7 @@ async function loadAll(){
   try{const ui=JSON.parse(localStorage.getItem("ui")||"{}");Object.assign(S.ui,ui,{f:{...S.ui.f,...(ui.f||{})}});}catch(e){}
 }
 function saveUI(){try{localStorage.setItem("ui",JSON.stringify({sort:S.ui.sort,mode:S.ui.mode}))}catch(e){}}
-async function saveItem(it){it.updatedAt=new Date().toISOString();await dbPut("items",it);const i=S.items.findIndex(x=>x.uid===it.uid);if(i>=0)S.items[i]=it;else S.items.push(it);markDirty();}
+async function saveItem(it){const nc=nmCheckOf(it);if(nc&&nc!==it.nmCheck&&nc.d) it.nmCheck=nc;it.updatedAt=new Date().toISOString();await dbPut("items",it);const i=S.items.findIndex(x=>x.uid===it.uid);if(i>=0)S.items[i]=it;else S.items.push(it);markDirty();}
 async function deleteItem(uidv){await dbDel("items",uidv);await dbDel("frames",uidv).catch(()=>{});await dbDel("frames","own:"+uidv).catch(()=>{});S.items=S.items.filter(x=>x.uid!==uidv);
   S.meta.tomb=S.meta.tomb||{};S.meta.tomb[uidv]=new Date().toISOString();await dbPut("meta",S.meta.tomb,"tombstones");markDirty();}
 
@@ -1234,6 +1236,43 @@ function buildQueue(mode,minVal,days){
   }
   return out.sort((a,b)=>b.v-a.v).map(x=>x.k);
 }
+/* Preisentwicklung seit dem letzten NM-Check (nie geprüft: letzte 30 Tage). Verglichen werden Ab-Preis, Trend und Ø 30 Tage;
+   es zählt der mittlere der drei Ausschläge – ein einzelner Ausreißer löst also keinen Vorschlag aus. */
+const TREND_LABEL={low:"Ab-Preis",trend:"Trend",avg30:"Ø 30 Tage"};
+function trendOf(items){
+  const it=items[0];const h=S.prices.get(it.catalogKey)?.history||[];if(h.length<2) return null;
+  const cur=h.at(-1),day=x=>new Date(x).getTime()/864e5;const lc=lastCheck(items);
+  const seen=items.map(i=>i.trendSeen||"").sort().at(-1);const from=[lc?.d||"",seen].sort().at(-1);
+  const target=from?day(from):day(cur.d)-30;
+  const base=h.reduce((b,x)=>Math.abs(day(x.d)-target)<Math.abs(day(b.d)-target)?x:b);if(base===cur) return null;
+  const holo=priceInfo(it).holoField;
+  let ch=["low","trend","avg30"].map(k=>{const f=holo?k+"Holo":k;return {metric:k,a:base[f],b:cur[f]};}).filter(x=>x.a>0&&x.b>0).map(x=>({...x,pct:x.b/x.a-1}));
+  if(!ch.length) return null;ch.sort((x,y)=>x.pct-y.pct);
+  let m;if(ch.length===3) m=ch[1];else if(ch.length===2){if(ch[0].pct*ch[1].pct<=0) return null;m=Math.abs(ch[0].pct)<Math.abs(ch[1].pct)?ch[0]:ch[1];}else m=ch[0];
+  const nm=lc&&!lc.noOffer&&lc.v>0?lc.v:null;const api=apiUnit(it)||0;
+  // Liegt der Datenbankpreis weit unter dem NM-Preis, gehört er praktisch zu anderen Angeboten: dann nur die echte Euro-Differenz werten
+  const fits=nm!=null&&Math.max(m.a,m.b)>=nm*.2;const eur=nm!=null?(fits?nm*m.pct:m.b-m.a):api-api/(1+m.pct);
+  return {...m,eur,nm,lc,since:base.d,expect:fits?nm*(1+m.pct):null};
+}
+function trendList(){
+  const out=[];for(const [k,items] of checkGroups()){const x=trendOf(items);if(x&&Math.abs(x.pct)*100>=S.settings.trendPct&&Math.abs(x.eur)>=S.settings.trendEur) out.push({k,items,...x});}
+  return out.sort((a,b)=>Math.abs(b.eur)-Math.abs(a.eur));
+}
+const fmtPct=p=>(p>0?"+":"−")+Math.round(Math.abs(p)*100)+" %";
+function trendPanel(){
+  const list=trendList(),hist=[...S.prices.values()].filter(p=>(p.history||[]).length>1).length;
+  const last=[...S.prices.values()].map(p=>p.history?.at(-1)?.d||"").sort().at(-1);const n=S.ui.trendAll?list.length:20;
+  return `<div class="panel trendpanel"><h3 style="margin-top:0">Interessante Entwicklungen${list.length?` (${list.length})`:""}</h3>
+    <p class="small">Karten, deren Cardmarket-Preis sich seit deinem letzten NM-Check deutlich verändert hat. Nie geprüfte Karten: Veränderung der letzten 30 Tage.</p>
+    <div class="form"><label>ab Veränderung in %<input type="number" min="1" step="1" data-set="trendPct" value="${S.settings.trendPct}"></label><label>und mindestens € pro Karte<input type="number" min="0" step="0.5" data-set="trendEur" value="${S.settings.trendEur}"></label></div>
+    <div class="row" style="margin:12px 0">${list.length?`<button class="btn pri" data-act="trend-start">${list.length===1?"Diese Karte":`Diese ${list.length} Karten`} prüfen</button>`:""}<button class="btn" data-act="update-prices">Alle Preise aktualisieren</button><span class="small muted">Preise vom ${last?fmtDate(last):"–"}</span></div>
+    ${list.length?`<div class="toplist">${list.slice(0,n).map(x=>{const it=x.items[0],c=S.catalog.get(it.catalogKey)||{};return `<div class="it trendrow" data-open="${it.uid}">${imgTag(c,it,"low","thumb")}<span class="grow"><strong>${esc(deName(it,c)||dName(it,c))}</strong> <span class="small muted">${esc(c.set?.abbr||c.set?.id||"")} ${esc(c.localId||"")} · ${esc(it.lang)}</span><br>
+      <span class="small">${x.nm!=null?`Dein NM-Preis ${fmtEur(x.nm)}${x.expect!=null?`, jetzt grob geschätzt ${fmtEur(x.expect)}`:""}`:x.lc?.noOffer?"Zuletzt kein NM-Angebot":"Noch nie geprüft"}</span><br>
+      <span class="small muted">${TREND_LABEL[x.metric]} ${fmtEur(x.a)} → ${fmtEur(x.b)} seit ${fmtDate(x.since)}</span></span>
+      <span class="trendside"><strong class="${x.pct>0?"up":"down"}">${x.pct>0?"▲":"▼"} ${fmtPct(x.pct)}</strong><button class="btn sm" data-act="trend-one" data-k="${esc(x.k)}">Prüfen</button><button class="btn sm" data-act="trend-hide" data-k="${esc(x.k)}" title="Erst wieder vorschlagen, wenn sich der Preis ab heute erneut deutlich verändert">Ausblenden</button></span></div>`;}).join("")}</div>${list.length>n?`<button class="btn sm" data-act="trend-all" style="margin-top:8px">Alle ${list.length} zeigen</button>`:""}`
+    :`<p class="small banner">${hist?"Gerade nichts Auffälliges. Nach der nächsten Preisaktualisierung schaut die App wieder nach.":"Noch kein Vergleich möglich: Dafür braucht die App Preisaktualisierungen von mindestens zwei verschiedenen Tagen."}</p>`}</div>`;
+}
+function startCheck(q,auto=S.ui.ckAuto!==false){S.check={queue:q,i:0,auto,saved:0,none:0,skipped:0};nextCheck();}
 function cmCheckURL(it){
   const c=S.catalog.get(it.catalogKey);const l=LANG[it.lang];const id=c?.idProduct;const name=encodeURIComponent(c?.names?.en||c?.name||"");
   if(id) return S.settings.cmTemplate.replace("{idProduct}",id).replace("{langId}",l?.cm??"").replace("{reverse}",it.variant==="reverse"?"&isReverseHolo=Y":"").replace("{name}",name);
@@ -1246,7 +1285,7 @@ function viewCheck(){
     const g=checkGroups();const all=g.size;const days=S.settings.nmMaxAge;
     const missing=buildQueue("missing",0,days).length,stale=buildQueue("stale",0,days).length;
     const checked=[...g.values()].filter(items=>lastCheck(items)).length;
-    return `<div class="dash"><div class="panel"><h3 style="margin-top:0">Cardmarket-NM-Preischeck</h3>
+    return `${trendPanel()}<div class="dash"><div class="panel"><h3 style="margin-top:0">Cardmarket-NM-Preischeck</h3>
       <p class="small">Die App zeigt dir Karte für Karte und öffnet Cardmarket bereits gefiltert auf <strong>Kartensprache</strong> und <strong>mindestens Near Mint</strong>. Trag den günstigsten Angebotspreis ein und drück <strong>Enter</strong>: gespeichert, nächste Karte, Cardmarket springt im selben Tab weiter.</p>
       <div class="form"><label>Welche Karten?<select id="ckMode">
         <option value="missing">noch nie geprüft (${missing})</option><option value="stale">älter als ${days} Tage oder nie (${stale})</option><option value="all">alle (${all})</option></select></label>
@@ -1268,7 +1307,7 @@ function viewCheck(){
     <p class="muted">${esc(c.set?.name||"")} · ${esc(c.localId||"")}${c.set?.official?"/"+c.set.official:""} · ${rarityHTML(c.rarity)} ${esc(c.rarity||"")}</p>
     <div class="row" style="margin:6px 0 14px"><span class="badge" style="font-size:14px">${flag(it.lang,false)} ${esc(LANG[it.lang]?.label||it.lang)}</span><span class="badge" style="font-size:14px">${esc(VARIANTS[it.variant])}</span><span class="badge" style="font-size:14px">Near Mint</span>${qty>1?`<span class="badge q" style="font-size:14px">×${qty}</span>`:""}</div>
     <dl class="kv"><dt>API-Richtwert</dt><dd>${fmtEur(api)} <span class="small muted">(Trend, alle Sprachen/Zustände)</span></dd>
-     <dt>Letzter NM-Check</dt><dd>${lc?(lc.noOffer?`kein Angebot (${fmtDate(lc.d)})`:`${fmtEur(lc.v)} am ${fmtDate(lc.d)}`):"noch nie"}</dd></dl>
+     <dt>Letzter NM-Check</dt><dd>${lc?(lc.noOffer?`kein Angebot (${fmtDate(lc.d)})`:`${fmtEur(lc.v)} am ${fmtDate(lc.d)}`):"noch nie"}</dd>${(x=>x&&Math.abs(x.pct)*100>=S.settings.trendPct?`<dt>Entwicklung</dt><dd>${fmtPct(x.pct)} <span class="small muted">(${TREND_LABEL[x.metric]} ${fmtEur(x.a)} → ${fmtEur(x.b)} seit ${fmtDate(x.since)})</span></dd>`:"")(trendOf(items))}</dl>
    </div></div>
    <div class="ckbar">
     ${!c.idProduct?`<p class="small banner">Für diese Karte kennt die API keine Cardmarket-Produkt-ID – es öffnet sich die Cardmarket-Suche.</p>`:""}
@@ -1567,6 +1606,9 @@ async function updateAllPrices(){
     try{const raw=ref?await api(`/${ref.lang}/cards/${encodeURIComponent(ref.id)}`):await api(`/${l}/cards/${encodeURIComponent(r.join(":"))}`);await recordPrice(k,raw);await sleep(60);}catch(e){err++;throw e;}},(d,n)=>busy(`Preise ${d}/${n} …`,d/n));
   await recordValueHistory();busy(null);
   toast(err?`${keys.length-err} Preise aktualisiert, ${err} fehlgeschlagen (API nicht erreichbar oder Karte unbekannt).`:`${keys.length} Preise aktualisiert.`,err?"err":"ok");render();
+  const tl=S.check?[]:trendList();if(tl.length&&S.view!=="check"){const up=tl.filter(x=>x.pct>0).length;
+    const m=modal(`<h2 style="margin-top:0">${tl.length===1?"1 Karte hat":tl.length+" Karten haben"} sich deutlich verändert</h2><p>${up} gestiegen, ${tl.length-up} gefallen. Ein neuer NM-Check lohnt sich hier am ehesten.</p><div class="row"><button class="btn pri" id="tlShow">Liste ansehen</button><button class="btn" id="tlLater">Später</button></div><p class="small muted">Du findest die Liste jederzeit oben im Preischeck.</p>`);
+    $("#tlShow",m).onclick=()=>{m.remove();show("check");};$("#tlLater",m).onclick=()=>closeModal(m);}
 }
 
 /* ===================== Detailansicht ===================== */
@@ -1860,6 +1902,10 @@ function bindView(){
       else if(act==="check-start"){const mode=$("#ckMode").value,min=Number($("#ckMin").value)||0,auto=$("#ckAuto").value==="1";S.ui.ckMin=min;S.ui.ckAuto=auto;
         const q=buildQueue(mode,min,S.settings.nmMaxAge);if(!q.length){toast("Keine Karten für diese Auswahl.");return;}
         S.check={queue:q,i:0,auto,saved:0,none:0,skipped:0};nextCheck();}
+      else if(act==="trend-start") startCheck(trendList().map(x=>x.k));
+      else if(act==="trend-one") startCheck([t.closest("[data-k]").dataset.k]);
+      else if(act==="trend-all"){S.ui.trendAll=true;render();}
+      else if(act==="trend-hide"){for(const it of checkGroups().get(t.closest("[data-k]").dataset.k)||[]){it.trendSeen=today();await saveItem(it);}render();}
       else if(act==="check-open"){const it=(checkGroups().get(S.check.queue[S.check.i])||[])[0];if(it)openCM(cmCheckURL(it));$("#ckPrice")?.focus();}
       else if(act==="check-none") checkSave("none");
       else if(act==="check-skip") checkSave("skip");
@@ -1890,7 +1936,7 @@ function bindView(){
     if(t.id==="onlyReview"){S.review.onlyReview=t.checked;render();}
     if(t.id==="mergeDup"){S.review.merge=t.checked;}
     if(t.dataset.rf&&S.review){const ri=Number(t.closest("[data-ri]").dataset.ri);const x=S.review.items[ri];if(t.dataset.rf==="lang")x.lang=t.value;if(t.dataset.rf==="variant")x.variant=t.value;if(t.dataset.rf==="qty")x.qty=Number(t.value)||1;}
-    if(t.dataset.set){let v=t.value;if(["backupDays","concurrency","nmMaxAge"].includes(t.dataset.set))v=Math.max(1,Number(v)||1);if(t.dataset.set==="includeRefPrices")v=v==="true";S.settings[t.dataset.set]=v;await saveSettings();toast("Einstellung gespeichert.","ok");}
+    if(t.dataset.set){let v=t.value;if(["backupDays","concurrency","nmMaxAge"].includes(t.dataset.set))v=Math.max(1,Number(v)||1);if(t.dataset.set==="trendPct") v=Math.max(1,Number(v)||15);if(t.dataset.set==="trendEur") v=Math.max(0,Number(v)||0);if(t.dataset.set==="includeRefPrices")v=v==="true";S.settings[t.dataset.set]=v;await saveSettings();toast("Einstellung gespeichert.","ok");if(S.view==="check") render();}
     if(t.id==="binderSel"){S.ui.binder=t.value;render();}
   };
   if(S.view==="backup") storageInfo();
