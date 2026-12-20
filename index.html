@@ -137,6 +137,8 @@ tr.click:hover td{background:var(--surface2)}
 .cand{width:120px;border:2px solid var(--line);border-radius:10px;padding:4px;cursor:pointer;font-size:12px;background:var(--surface)}
 .cand.sel{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent)}
 .cand .img{border-radius:6px}
+button.cand{font:inherit;font-size:12px;color:inherit;text-align:left}
+.addcands{flex-wrap:wrap!important;overflow:visible!important;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}.addcands .cand{width:auto;min-width:0;overflow-wrap:anywhere}
 .conf{font-weight:700;font-variant-numeric:tabular-nums}
 .conf.lo{color:var(--bad)}.conf.mid{color:var(--warn)}.conf.hi{color:var(--good)}
 #busy{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:60;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;min-width:280px;display:none;box-shadow:0 6px 24px rgba(0,0,0,.3)}
@@ -853,7 +855,7 @@ async function findAltImage(c){
 function imageCandidates(c,size="low"){
   const out=[];if(c.image) out.push({url:`${c.image}/${size}.webp`,src:"TCGdex"});
   if(c.imageUrl) out.push({url:size==="low"?c.imageUrl.replace(/_LG\.png$/,"_SM.png"):c.imageUrl,src:c.source||"Recherche",direct:c.imageUrl});
-  if(c.custom) return out;
+  if(c.custom){if(c.imageOf) for(const x of imageCandidates({...c.imageOf,altChecked:true},size)) out.push({url:x.url,src:`${LANG_NAME[c.imageOf.lang]||"andere"} Ausgabe mit gleichem Motiv`});return out;}
   if(c.imageAlt) out.push({url:`${c.imageAlt}/${size}.webp`,src:`TCGdex – ${LANG_NAME[c.imageAltLang]||"andere"} Ausgabe`});
   const id=String(c.localId||"");if(!id||!c.set?.id) return out;
   const nums=[...new Set([id,id.replace(/^0+(?=\d)/,"")])];const sz=size==="low"?"SM":"LG";
@@ -1448,18 +1450,20 @@ async function ensureCustomCatalog(cand){
   const key="x:"+cand.id;if(S.catalog.has(key)) return S.catalog.get(key);
   const names={[cand.lang]:cand.name};if(cand.nameEN) names.en=cand.nameEN;
   let deTwin=null,priceRaw=null;
+  if(cand.ref&&cand.ref.lang!=="en"){try{priceRaw=await api(`/${cand.ref.lang}/cards/${encodeURIComponent(cand.ref.id)}`);}catch(e){}}
   if(cand.intl){ // internationale Ausgabe in TCGdex: Referenzpreis + deutscher Name/Text
     try{priceRaw=await api(`/en/cards/${encodeURIComponent(cand.intl)}`);names.en=names.en||priceRaw.name;}catch(e){}
     try{const d=await api(`/de/cards/${encodeURIComponent(cand.intl)}`);names.de=d.name;deTwin={id:d.id,name:d.name,set:d.set?.name||null,localId:d.localId,official:d.set?.cardCount?.official??null,text:cardText(d)};}catch(e){}
   }
   let speciesApprox=false;
+  if(!names.de&&cand.nameDE) names.de=cand.nameDE;
   if(!names.de&&cand.nameEN){const d=await namesFromEN(cand.nameEN);if(d){names.de=d;speciesApprox=true;}}
   const c={key,lang:cand.lang,id:cand.id,localId:cand.localId,name:cand.name,names,speciesApprox,custom:true,
-    set:{id:cand.set?.id||null,name:cand.set?.name||null,abbr:null,serie:null,releaseDate:null,official:null,total:null,symbol:null,logo:null},
+    set:{id:cand.set?.id||null,name:cand.set?.name||null,abbr:null,serie:cand.set?.serie||null,releaseDate:cand.set?.releaseDate||null,official:cand.set?.official||null,total:null,symbol:null,logo:null},
     rarity:cand.rarity||null,category:null,types:priceRaw?.types||[],hp:priceRaw?.hp??null,stage:priceRaw?.stage||null,illustrator:priceRaw?.illustrator||null,
-    regulationMark:priceRaw?.regulationMark||null,legal:null,variants:null,dexId:priceRaw?.dexId||null,text:null,deTwin,
+    regulationMark:priceRaw?.regulationMark||null,legal:null,variants:null,dexId:priceRaw?.dexId||cand.dexId||null,text:null,deTwin,imageOf:cand.imageOf||null,
     image:null,imageUrl:cand.image&&/^https:\/\//.test(cand.image)?cand.image:null,source:cand.source||"Recherche",sourceUrl:cand.sourceUrl||null,
-    priceRef:cand.intl?{lang:"en",id:cand.intl}:null,priceUSD:cand.priceUSD||null,variantName:cand.variantName||null,
+    priceRef:cand.intl?{lang:"en",id:cand.intl}:cand.ref||null,priceUSD:cand.priceUSD||null,variantName:cand.variantName||null,
     idProduct:null,fetchedAt:new Date().toISOString()};
   S.catalog.set(key,c);await dbPut("catalog",c);
   if(priceRaw) await recordPrice(key,priceRaw);
@@ -1677,35 +1681,142 @@ async function openDetail(uidv){
 }
 
 /* ===================== Karte manuell hinzufügen ===================== */
+const DEX_KEY={de:"de",en:"en",fr:"fr",ja:"ja",ko:"ko","zh-cn":"zhS","zh-tw":"zhT"};
+/** „Nachtara V“ (egal in welcher Sprache getippt) → Namen in allen Kartensprachen. Trainer/Energien: nur der getippte Name. */
+function cardNames(typed){
+  const o=String(typed||"").trim();if(!o) return null;
+  const m=o.match(/(?:[\s\-]+|(?<=[^\x00-\x7f]))(VMAX|VSTAR|V|GX|EX)$/i);
+  const suf=m?(m[1]==="EX"?"EX":/^ex$/i.test(m[1])?"ex":m[1].toUpperCase()):"";const base=m?o.slice(0,m.index):o;
+  const words=base.split(/[\s\-]+/).map(dexNorm).filter(Boolean);let hit=null;
+  for(const [k,n] of DEX_NAMES||[]){if(k.length<2) continue;
+    const i=words.findIndex((_,j)=>{const w=words.slice(j).join("");return /^[\x00-\x7f]+$/.test(k)?w===k:w.endsWith(k);});
+    if(i>=0){hit={n,k,pre:words.slice(0,i).join("")+words.slice(i).join("").slice(0,-k.length)};break;}}
+  const out={typed:o,suf,dex:hit?.n||null,names:{}};if(!hit) return out;
+  const PRE={mega:["Mega-","Mega "],m:["Mega-","Mega "],alola:["Alola-","Alolan "],alolan:["Alola-","Alolan "],galar:["Galar-","Galarian "],galarian:["Galar-","Galarian "],hisui:["Hisui-","Hisuian "],hisuian:["Hisui-","Hisuian "],paldea:["Paldea-","Paldean "],paldean:["Paldea-","Paldean "],strahlendes:["Strahlendes ","Radiant "],radiant:["Strahlendes ","Radiant "]};
+  const p=hit.pre?PRE[hit.pre]:["",""];const d=DEX[hit.n-1];
+  if(!p) return out; // z. B. „Team Rockets Mewtu“: Art bekannt, Übersetzung nicht
+  for(const [l,k] of Object.entries(DEX_KEY)){if(!d[k]) continue;
+    if(l==="de") out.names.de=p[0]+d.de+(suf?(/^ex$/i.test(suf)?"-":" ")+suf:"");
+    else if(l==="en") out.names.en=p[1]+d.en+(suf?" "+suf:"");
+    else if(!hit.pre) out.names[l]=d[k]+(suf?(l==="fr"?" ":"")+suf:"");}
+  return out;
+}
+async function setList(lang){
+  let c=await dbGet("meta","setlist:"+lang);
+  if(!c||Date.now()-c.t>7*864e5){try{const r=await api(`/${lang}/sets`);c={t:Date.now(),sets:r.map(s=>({id:s.id,name:s.name,n:s.cardCount?.official}))};await dbPut("meta",c,"setlist:"+lang);}catch(e){if(!c) throw e;}}
+  return c.sets;
+}
+/** Getipptes Set (ID, Name oder aufgedrucktes Kürzel) → passende Sets */
+async function findSets(lang,typed){
+  const sv=(typed.match(/\[([^\]]+)\]$/)||[])[1]||typed;const all=await setList(lang);const k=dexNorm(sv);
+  let r=all.filter(s=>dexNorm(s.id)===k);if(!r.length) r=all.filter(s=>dexNorm(s.name)===k);
+  if(!r.length&&WESTERN.has(lang)) r=((await api(`/${lang}/sets?abbreviation.official=eq:${encodeURIComponent(sv.toUpperCase())}`).catch(()=>[]))||[]).map(s=>({id:s.id,name:s.name,n:s.cardCount?.official}));
+  return r;
+}
+const briefOf=(lang,r)=>({id:r.id,lang,name:r.name,localId:r.localId,image:r.image||null,rarity:r.rarity||"",set:{id:r.set?.id||r.id.split("-").slice(0,-1).join("-"),name:r.set?.name||""}});
+async function cardBySetNum(lang,sets,num){
+  const N=num.toUpperCase();
+  for(const s of sets){
+    const nums=[...new Set([num,N,num.replace(/^0+(?=\d)/,""),num.padStart(3,"0"),...(s.id==="swshp"&&/^\d+$/.test(num)?["SWSH"+num.padStart(3,"0")]:[])])];
+    const ids=nums.map(n=>`${s.id}-${n}`);const sub=N.match(/^(TG|GG)\d/);if(sub) ids.push(`${s.id}${sub[1].toLowerCase()}-${N}`);
+    for(const id of ids){try{return briefOf(lang,await api(`/${lang}/cards/${encodeURIComponent(id)}`));}catch(e){if(!String(e.message).includes("404")) throw e;}}}
+  return null;
+}
+/** Alle Karten mit genau diesem Namen; sonst alle, die ihn enthalten */
+async function cardsByName(lang,name){
+  if(!name) return [];const base=name.replace(/[\s\-]*(VMAX|VSTAR|V|GX|EX)$/i,"")||name;
+  const l=(await api(`/${lang}/cards?name=${encodeURIComponent(base)}`))||[];const ex=l.filter(b=>dexNorm(b.name)===dexNorm(name));
+  return (ex.length?ex:l.filter(b=>dexNorm(b.name).includes(dexNorm(name)))).filter(b=>!/^[AB]\d|^P-A/.test(b.id)).map(b=>briefOf(lang,b));
+}
+function pickHTML(list,attr){
+  return `<div class="cands addcands">${list.map((c,i)=>{const u=candImageURLs(c);return `<button type="button" class="cand" ${attr}="${i}"><div class="img">${u.length?`<img data-src="${esc(u[0])}" data-alts="${esc(JSON.stringify(u.slice(1)))}" data-remote="1" alt="${esc(c.name)}">`:'<span class="small muted">kein Bild</span>'}</div><strong>${esc(c.name)}</strong><br><span class="muted">${esc(c.set.name||c.set.id)} · ${esc(c.localId)} · ${c.lang.toUpperCase()}</span></button>`;}).join("")}</div>`;
+}
 async function openAdd(prefill={}){
   const m=modal(`<h2 style="margin-top:0">Karte hinzufügen</h2>
-   <div class="form"><label>Sprache der Karte<select id="aLang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===(prefill.lang||"DE")?"selected":""}>${l.label}</option>`).join("")}</select></label>
-   <label>Katalog-Sprache<select id="aApi"></select></label>
-   <label style="grid-column:span 2">Set<input id="aSet" list="aSets" placeholder="Name oder Kürzel tippen …"><datalist id="aSets"></datalist></label>
-   <label>Nummer<input id="aNum" placeholder="z. B. 025 oder TG07"></label></div>
-   <div class="row" style="margin-top:10px"><button class="btn pri" id="aLoad">Daten holen</button><span class="small muted" id="aMsg"></span></div><div id="aPrev"></div>`);
-  let sets=[];
-  const fillApi=()=>{const l=LANG[$("#aLang",m).value];const choices=[l.api,...(l.fallback?[l.fallback]:[])];$("#aApi",m).innerHTML=choices.map(c=>`<option>${c}</option>`).join("");loadSets();};
-  const loadSets=async()=>{const lang=$("#aApi",m).value;$("#aMsg",m).textContent="Sets werden geladen …";
-    try{let cached=await dbGet("meta","setlist:"+lang);if(!cached||Date.now()-cached.t>7*864e5){const r=await api(`/${lang}/sets`);cached={t:Date.now(),sets:r.map(s=>({id:s.id,name:s.name,n:s.cardCount?.official}))};await dbPut("meta",cached,"setlist:"+lang);}
-      sets=cached.sets;$("#aSets",m).innerHTML=sets.map(s=>`<option value="${esc(s.name)} [${esc(s.id)}]"></option>`).join("");$("#aMsg",m).textContent=`${sets.length} Sets verfügbar`+(LANG[$("#aLang",m).value].fallback?" · Koreanisch: TCGdex hat bisher keine KO-Kartendaten, daher japanische Ausgabe als Katalog wählen.":"");}
-    catch(e){$("#aMsg",m).textContent=germanError(e);}};
-  $("#aLang",m).onchange=fillApi;$("#aApi",m).onchange=loadSets;fillApi();
-  $("#aLoad",m).onclick=async()=>{
-    const lang=$("#aApi",m).value;const sv=$("#aSet",m).value.trim();let setId=(sv.match(/\[([^\]]+)\]$/)||[])[1];
-    if(!setId){const s=sets.find(s=>norm(s.name)===norm(sv)||norm(s.id)===norm(sv));setId=s?.id||sv;}
-    const num=$("#aNum",m).value.trim();if(!setId||!num){$("#aMsg",m).textContent="Bitte Set und Nummer angeben.";return;}
-    $("#aMsg",m).textContent="Lade …";let c=null;
-    for(const n of [...new Set([num,num.replace(/^0+/,""),num.padStart(3,"0")])]){try{c=await ensureCatalog(lang,`${setId}-${n}`);break;}catch(e){if(!String(e.message).includes("404")){$("#aMsg",m).textContent=germanError(e);return;}}}
-    if(!c){$("#aMsg",m).textContent=`Karte ${setId}-${num} wurde in der Karten-API (${lang}) nicht gefunden.`;return;}
-    $("#aMsg",m).textContent="";const tmp=newItem(c.key,lang,$("#aLang",m).value,defaultVariant(c));const p=priceInfo(tmp);
-    $("#aPrev",m).innerHTML=`<div class="detail" style="margin-top:14px"><div class="img" style="border-radius:10px">${imgTag(c,null)}</div><div><h3 style="margin:0">${esc(c.name)}</h3><p class="muted">${esc(c.set?.name)} · ${esc(c.localId)}${c.set?.official?"/"+c.set.official:""} · ${rarityHTML(c.rarity)} ${esc(c.rarity||"Seltenheit unbekannt")}</p><p>API-Preis: <strong>${fmtEur(p.v)}</strong></p>
-      <div class="form"><label>Variante<select id="aVar">${opts(Object.keys(VARIANTS),tmp.variant,v=>VARIANTS[v])}</select></label><label>Zustand<select id="aCond">${opts(CONDITIONS,"NM")}</select></label><label>Anzahl<input id="aQty" type="number" min="1" value="1"></label><label>Status<select id="aStat">${opts(Object.keys(STATUS),"collection",x=>STATUS[x])}</select></label></div>
-      <div class="row" style="margin-top:12px"><button class="btn pri" id="aAdd">Hinzufügen</button><button class="btn" id="aAddMore">Hinzufügen &amp; nächste</button></div></div></div>`;
-    hydrateImages(m);
-    const add=async(more)=>{tmp.variant=$("#aVar",m).value;tmp.condition=$("#aCond",m).value;tmp.qty=Math.max(1,Number($("#aQty",m).value)||1);tmp.status=$("#aStat",m).value;await saveItem(tmp);await recordValueHistory();toast(`${c.name} hinzugefügt.`,"ok");render();
-      if(more){$("#aPrev",m).innerHTML="";$("#aNum",m).value="";$("#aNum",m).focus();}else m.remove();};
-    $("#aAdd",m).onclick=()=>add(false);$("#aAddMore",m).onclick=()=>add(true);
+   <form id="aForm"><div class="form"><label>Sprache der Karte<select id="aLang">${LANGS.map(l=>`<option value="${l.code}" ${l.code===(prefill.lang||S.ui.addLang||"DE")?"selected":""}>${l.label}</option>`).join("")}</select></label>
+   <label>Name (deutsch reicht)<input id="aName" placeholder="z. B. Nachtara V" autocomplete="off"></label>
+   <label>Set oder Kürzel<input id="aSet" list="aSets" placeholder="z. B. MEW oder cs4aC" autocomplete="off" autocapitalize="off"><datalist id="aSets"></datalist></label>
+   <label>Nummer<input id="aNum" placeholder="z. B. 162/132 oder TG22" autocomplete="off"></label></div>
+   <div class="row" style="margin-top:10px"><button class="btn pri" id="aLoad" type="submit">Karte suchen</button><span class="small muted" id="aMsg">Set und Nummer stehen unten auf der Karte. Der Name allein geht auch.</span></div></form><div id="aPrev"></div>`);
+  const out=$("#aPrev",m),msg=x=>{$("#aMsg",m).textContent=x;};let run=0;ensureDex();
+  const loadSets=async()=>{const l=$("#aLang",m).value;S.ui.addLang=l;try{const s=await setList(LANG[l].api);if($("#aLang",m).value===l) $("#aSets",m).innerHTML=s.map(s=>`<option value="${esc(s.name)} [${esc(s.id)}]"></option>`).join("");}catch(e){}};
+  $("#aLang",m).onchange=()=>{out.innerHTML="";loadSets();};loadSets();
+
+  // Gemeinsamer letzter Schritt: Variante, Zustand, Anzahl, NM-Preis
+  const finishForm=(variant)=>`<div class="form" style="margin-top:12px"><label>Variante<select id="aVar">${opts(Object.keys(VARIANTS),variant,v=>VARIANTS[v])}</select></label><label>Zustand<select id="aCond">${opts(CONDITIONS,"NM")}</select></label><label>Anzahl<input id="aQty" type="number" min="1" value="1"></label><label>Status<select id="aStat">${opts(Object.keys(STATUS),"collection",x=>STATUS[x])}</select></label><label>NM-Preis € (freiwillig)<input id="aPrice" type="number" min="0" step="0.01" inputmode="decimal"></label></div>
+    <div class="row" style="margin-top:12px"><button type="button" class="btn pri" id="aAdd">Hinzufügen</button><button type="button" class="btn" id="aAddMore">Hinzufügen &amp; nächste</button></div>`;
+  const bindFinish=(getCard,getPhoto)=>{
+    const add=async more=>{const bs=[$("#aAdd",m),$("#aAddMore",m)];bs.forEach(b=>b.disabled=true);
+      try{const c=await getCard();if(!c){bs.forEach(b=>b.disabled=false);return;}
+        const it=newItem(c.key,c.lang,$("#aLang",m).value,$("#aVar",m).value);it.condition=$("#aCond",m).value;it.qty=Math.max(1,Number($("#aQty",m).value)||1);it.status=$("#aStat",m).value;
+        const pv=$("#aPrice",m).value;if(pv!==""&&Number(pv)>=0){const v=Number(pv),d=today();it.manualPrice=v;it.nmCheck={v,d,lang:it.lang};it.nmHistory=[{d,v}];}
+        await saveItem(it);const ph=getPhoto?.();if(ph) try{await setOwnImage(it,ph);}catch(e){toast("Karte gespeichert, aber das Foto konnte nicht gelesen werden.","err");}
+        await recordValueHistory();toast(`${deName(it,c)||c.names?.de||c.name} hinzugefügt.`,"ok");render();
+        if(more){out.innerHTML="";$("#aNum",m).value="";$("#aName",m).value="";msg("Gespeichert. Nächste Karte eingeben.");$("#aNum",m).focus();}else closeModal(m);
+      }catch(e){bs.forEach(b=>b.disabled=false);toast(germanError(e),"err");}};
+    $("#aAdd",m).onclick=()=>add(false);$("#aAddMore",m).onclick=()=>add(true);};
+
+  // Treffer aus der Datenbank
+  const showCard=async(b,note)=>{const my=++run;msg("Lade Kartendaten …");let c;try{c=await ensureCatalog(b.lang,b.id);}catch(e){if(my===run) msg(germanError(e));return;}
+    if(my!==run) return;msg("");const tmp=newItem(c.key,c.lang,$("#aLang",m).value,defaultVariant(c));const p=priceInfo(tmp);
+    out.innerHTML=`${note?`<p class="small banner">${esc(note)}</p>`:""}<div class="detail" style="margin-top:14px"><div class="img" style="border-radius:10px">${imgTag(c,null)}</div><div><h3 style="margin:0">${esc(c.name)}${c.names?.de&&c.names.de!==c.name?` <span class="muted">· ${esc(c.names.de)}</span>`:""}</h3><p class="muted">${esc(c.set?.name)} · ${esc(c.localId)}${c.set?.official?"/"+c.set.official:""} · ${rarityHTML(c.rarity)} ${esc(c.rarity||"Seltenheit unbekannt")}</p><p>Geschätzter Preis: <strong>${fmtEur(p.v)}</strong></p>${finishForm(tmp.variant)}
+      <p class="small" style="margin-top:12px"><button type="button" class="btn sm" id="aNot">Das ist nicht meine Karte</button></p></div></div>`;
+    hydrateImages(out);bindFinish(async()=>c);$("#aNot",m).onclick=()=>showManual();};
+
+  // Keine Datenbank kennt die Karte: mit den eigenen Angaben anlegen, Bild/Referenzpreis von einer Ausgabe mit gleichem Motiv
+  const showManual=async(similar=[],why="")=>{const my=++run;const lang=LANG[$("#aLang",m).value].api;await ensureDex();
+    const typed=$("#aName",m).value.trim();
+    if(!typed){msg("");out.innerHTML=`<p class="banner">${esc(why||"Diese Karte steht nicht in der Datenbank.")} Trag oben noch den <strong>Namen</strong> ein (deutsch reicht, z. B. „Nachtara V“) und suche noch einmal – dann kannst du sie trotzdem anlegen.</p>`;$("#aName",m).focus();return;}
+    const N=cardNames(typed);msg("Suche Ausgaben mit gleichem Motiv …");
+    const [en,ja]=await Promise.all([cardsByName("en",N.names.en||typed).catch(()=>[]),lang==="en"||!N.names.ja?[]:cardsByName("ja",N.names.ja).catch(()=>[])]);
+    let eds=[...en,...ja];if(!eds.length&&!N.names.en) eds=(await cardsByName("de",typed).catch(()=>[])).map(b=>({...b}));
+    if(my!==run) return;msg("");let pick=null,photo=null,shown=24;
+    const sn=$("#aSet",m).value.trim(),num=$("#aNum",m).value.trim();
+    out.innerHTML=`${similar.length?`<h3>Ist es eine davon?</h3><p class="small muted">Diese Karten mit dem Namen kennt die Datenbank in deiner Sprache.</p>${pickHTML(similar,"data-sim")}`:""}
+      <h3>Karte von Hand anlegen</h3><p class="small">${esc(why)} Das macht nichts: Sie wird mit deinen Angaben angelegt.</p>
+      <p><strong>${esc(N.names.de||typed)}</strong> <span class="muted">· ${esc(sn||"Set unbekannt")} · ${esc(num||"ohne Nummer")}</span></p>
+      ${eds.length?`<p class="small">Hat eine dieser Ausgaben <strong>dasselbe Motiv</strong>? Dann antippen: Bild und Referenzpreis werden übernommen. Sonst einfach weiter.</p><div id="aEds"></div>`:`<p class="small muted">Keine andere Ausgabe mit diesem Namen gefunden.</p>`}
+      <div class="row" style="margin-top:8px"><label class="btn sm">Eigenes Foto wählen<input type="file" id="aPhoto" accept="image/*" hidden></label><span class="small muted" id="aPhotoMsg">freiwillig</span></div>${finishForm(N.suf?"holo":"normal")}`;
+    const drawEds=()=>{const box=$("#aEds",m);if(!box) return;box.innerHTML=pickHTML(eds.slice(0,shown),"data-ed")+(eds.length>shown?`<button type="button" class="btn sm" id="aMoreEds">Alle ${eds.length} Ausgaben zeigen</button>`:"");hydrateImages(box);
+      $$("[data-ed]",box).forEach(b=>{const e=eds[Number(b.dataset.ed)];b.classList.toggle("sel",e===pick);b.onclick=()=>{pick=pick===e?null:e;$$("[data-ed]",box).forEach(x=>x.classList.toggle("sel",eds[Number(x.dataset.ed)]===pick));};});
+      const mb=$("#aMoreEds",box);if(mb) mb.onclick=()=>{shown=eds.length;drawEds();};};
+    drawEds();hydrateImages(out);
+    $$("[data-sim]",out).forEach(b=>b.onclick=()=>showCard(similar[Number(b.dataset.sim)]));
+    $("#aPhoto",m).onchange=e=>{photo=e.target.files[0]||null;$("#aPhotoMsg",m).textContent=photo?"Foto gewählt: "+photo.name:"freiwillig";};
+    bindFinish(async()=>{
+      const nr=num.replace(/\s*\/.*$/,"");let set={id:null,name:sn||"unbekannt"};
+      if(sn){const s=(await findSets(lang,sn).catch(()=>[]))[0];
+        if(s){set={id:s.id,name:s.name,official:s.n||null};const d=await setDetail(lang,s.id).catch(()=>null);if(d){set.releaseDate=d.releaseDate;set.serie=d.serie;}}
+        else set={id:sn,name:sn,official:Number((num.match(/\/\s*(\d+)/)||[])[1])||null};}
+      const cjk=/[^\x00-\u024f]/.test(typed);const slug=x=>encodeURIComponent(String(x).toLowerCase().replace(/\s+/g,""));
+      const id=set.id&&nr?`man-${lang}-${slug(set.id)}-${slug(nr)}-${slug(N.names.en||typed)}`:`man-${uid().slice(0,8)}`;
+      const key="x:"+id;if(S.catalog.has(key)&&!S.items.some(i=>i.catalogKey===key)){S.catalog.delete(key);await dbDel("catalog",key);for(const s of ["low","high"]) await dbDel("meta",`imgsrc:${key}:${s}`).catch(()=>{});}
+      const west=pick&&pick.lang!=="ja";
+      return ensureCustomCatalog({id,lang,name:cjk?typed:N.names[lang]||typed,nameEN:N.names.en||(west&&pick.lang==="en"?pick.name:null),nameDE:N.names.de||(cjk?null:typed),localId:nr,set,dexId:N.dex?[N.dex]:null,
+        intl:west?pick.id:null,ref:pick&&!west?{lang:pick.lang,id:pick.id}:null,imageOf:pick?{lang:pick.lang,id:pick.id,localId:pick.localId,image:pick.image,set:{id:pick.set.id}}:null,source:"eigenen Angaben"});
+    },()=>photo);};
+
+  $("#aForm",m).onsubmit=async e=>{e.preventDefault();const my=++run;out.innerHTML="";
+    const L=LANG[$("#aLang",m).value],typed=$("#aName",m).value.trim(),sv=$("#aSet",m).value.trim(),num=$("#aNum",m).value.trim().replace(/\s*\/.*$/,"");
+    if(!typed&&!(sv&&num)){msg("Bitte Set und Nummer eingeben – oder den Namen.");return;}
+    if(!navigator.onLine){showManual([],"Keine Internetverbindung, die Suche geht gerade nicht.");return;}
+    msg("Suche …");await ensureDex();const N=cardNames(typed);let hit=null,known=false;
+    // Koreanisch/trad. Chinesisch haben dieselben Set-Nummern wie Japan, westliche Sprachen dieselben wie Englisch
+    const chain=[L.api,...(["ko","zh-tw"].includes(L.api)?["ja"]:WESTERN.has(L.api)&&L.api!=="en"?["en"]:[])];
+    try{
+      if(sv&&num) for(const l of chain){const sets=await findSets(l,sv);if(sets.length) known=true;hit=await cardBySetNum(l,sets,num);if(hit) break;}
+      if(my!==run) return;
+      if(hit){const hd=dexFromName(hit.name);const odd=N?.dex&&hd&&hd!==N.dex;
+        showCard(hit,odd?`Achtung: Unter dieser Nummer steht „${hit.name}“, nicht „${typed}“. Bitte Set und Nummer prüfen.`:hit.lang!==L.api?`Daten aus der ${LANG_NAME[hit.lang]||"anderen"}n Ausgabe (gleiches Set, gleiche Nummer). Gespeichert wird deine Karte als ${L.label}.`:"");return;}
+      let sim=typed?await cardsByName(L.api,N.names[L.api]||typed).catch(()=>[]):[];
+      if(my!==run) return;
+      if(sim.length&&!(sv&&num)){if(sv){const ids=(await findSets(L.api,sv)).map(s=>s.id+"-");const f=sim.filter(b=>ids.some(i=>b.id.startsWith(i)));if(f.length) sim=f;}
+        if(num){const f=sim.filter(b=>dexNorm(b.localId).replace(/^0+/,"")===dexNorm(num).replace(/^0+/,""));if(f.length) sim=f;}
+        if(my!==run) return;
+        msg(`${sim.length} Karten gefunden – deine antippen.`);const draw=n=>{out.innerHTML=pickHTML(sim.slice(0,n),"data-sim")+`<div class="row" style="margin-top:8px">${sim.length>n?`<button type="button" class="btn sm" id="aMoreSim">Alle ${sim.length} zeigen</button>`:""}<button type="button" class="btn sm" id="aNot">Nicht dabei – von Hand anlegen</button></div>`;hydrateImages(out);
+          $$("[data-sim]",out).forEach(b=>b.onclick=()=>showCard(sim[Number(b.dataset.sim)]));$("#aNot",m).onclick=()=>showManual();if($("#aMoreSim",m)) $("#aMoreSim",m).onclick=()=>draw(sim.length);};draw(30);return;}
+      showManual(sim.slice(0,12),!(sv&&num)?"Unter diesem Namen hat die Datenbank keine Karte in dieser Sprache.":known?"Die Datenbank kennt das Set, aber nicht diese Karte.":`Die Datenbank kennt das Set „${sv}“ nicht.`);
+    }catch(err){if(my===run) showManual([],germanError(err));}
   };
 }
 
