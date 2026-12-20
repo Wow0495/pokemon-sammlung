@@ -237,6 +237,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--bar);box
 .tile .nm{font-weight:700}
 .tile .price{background:var(--accent2);color:#1b2a5c;padding:1px 9px;border-radius:999px;font-weight:800;font-size:13px;box-shadow:0 1px 0 #c79a00}
 .tile .price:empty{display:none}
+/* Textfelder aller Kacheln gleich hoch: feste Zeilenhöhen, Preiszeile bricht nie um */
+.tile .img{flex:none}.tile .meta{flex:1}
+.tile .nm,.tile .sub{line-height:1.5;height:1.5em;flex:none}
+.tile .pr{margin-top:auto;padding-top:3px;gap:6px;align-items:center;flex-wrap:nowrap}
+.tile .pr .price{white-space:nowrap;flex:none}.tile .pr .muted{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badges{top:12px;left:12px;right:12px;z-index:3}
 .badge{font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .badges .badge:first-child{background:var(--navy);color:#fff;border-color:var(--navy)}
@@ -928,6 +933,13 @@ function defaultVariant(c){
   return /illustration|ultra|hyper|double|special|secret|holo/i.test(c?.rarity||"")?"holo":"normal";
 }
 function isRefPrice(item){const l=LANG[item.lang];if(S.catalog.get(item.catalogKey)?.priceRef) return true;return !!(l&&item.catalogLang&&item.catalogLang!==l.api);}
+/** NM-Check einer Karte. Von Hand eingetragene Preise zählen genauso wie der Preischeck (Datum: letzte Änderung der Karte). */
+function nmCheckOf(it){
+  const n=it.nmCheck;
+  if(it.manualPrice==null||it.manualPrice==="") return n?.noOffer?n:null;
+  const v=Number(it.manualPrice);
+  return n&&n.v===v?n:{v,d:(it.updatedAt||it.addedAt||"").slice(0,10),lang:it.lang};
+}
 function priceInfo(item){
   const c=S.catalog.get(item.catalogKey);const p=S.prices.get(item.catalogKey);
   // Ohne eigenen Abruf (z. B. nur per Sync erhalten): letzten Eintrag aus dem Preisverlauf nehmen
@@ -942,8 +954,8 @@ function priceInfo(item){
   let v=item.manualPrice!=null&&item.manualPrice!==""?Number(item.manualPrice):api;
   if(item.manualPrice==null&&ref&&!S.settings.includeRefPrices) v=null;
   const manual=item.manualPrice!=null&&item.manualPrice!=="";
-  const nm=manual&&item.nmCheck&&item.nmCheck.v===Number(item.manualPrice);
-  return {v,trend:trend??null,avg30:avg30??null,low:low??null,apiKind,src:nm?"NM-Check":manual?"manuell":(api!=null?"API":null),date:nm?item.nmCheck.d:(cm?.updated||p?.fetchedAt||null),apiDate:cm?.updated||p?.fetchedAt||null,ref:manual?false:ref,holoField:holo};
+  const nm=manual?nmCheckOf(item):null;
+  return {v,trend:trend??null,avg30:avg30??null,low:low??null,apiKind,src:nm?"NM-Check":(api!=null?"API":null),date:nm?nm.d:(cm?.updated||p?.fetchedAt||null),apiDate:cm?.updated||p?.fetchedAt||null,ref:manual?false:ref,holoField:holo};
 }
 const unitValue=it=>priceInfo(it).v;
 const totalValue=it=>{const v=unitValue(it);return v==null?null:v*(it.qty||1);};
@@ -1119,7 +1131,7 @@ function filtered(){
     return true;});
   const s=S.ui.sort;
   const setSort=(a,b)=>{const ca=S.catalog.get(a.catalogKey)||{},cb=S.catalog.get(b.catalogKey)||{};return (ca.set?.releaseDate||"").localeCompare(cb.set?.releaseDate||"")||(ca.set?.name||"").localeCompare(cb.set?.name||"")||String(ca.localId).localeCompare(String(cb.localId),"de",{numeric:true});};
-  const sorts={value:(a,b)=>(totalValue(b)??-1)-(totalValue(a)??-1),set:setSort,name:(a,b)=>(S.catalog.get(a.catalogKey)?.name||"").localeCompare(S.catalog.get(b.catalogKey)?.name||"","de"),added:(a,b)=>(b.addedAt||"").localeCompare(a.addedAt||"")};
+  const sorts={value:(a,b)=>(unitValue(b)??-1)-(unitValue(a)??-1),set:setSort,name:(a,b)=>(S.catalog.get(a.catalogKey)?.name||"").localeCompare(S.catalog.get(b.catalogKey)?.name||"","de"),added:(a,b)=>(b.addedAt||"").localeCompare(a.addedAt||"")};
   return list.sort(sorts[s]||sorts.value);
 }
 function opts(values,sel,labelFn=x=>x){return values.map(v=>`<option value="${esc(v)}" ${v===sel?"selected":""}>${esc(labelFn(v))}</option>`).join("");}
@@ -1139,7 +1151,7 @@ function viewCollection(){
   <div class="toolbar coltools">
     <input type="search" id="q" class="grow" placeholder="Suche: Name, Set, Nummer …" value="${esc(S.ui.q)}" enterkeyhint="search" autocomplete="off">
     <button class="btn mobile-only ${nF?"has":""}" data-act="toggle-filters" aria-expanded="${S.ui.showFilters?"true":"false"}">Filter${nF?` <span class="count">${nF}</span>`:""}</button>
-    <select id="sort" title="Sortierung" aria-label="Sortierung">${opts(["value","set","name","added"],S.ui.sort,x=>({value:"Wert",set:"Set & Nr.",name:"Name",added:"Neueste"})[x])}</select>
+    <select id="sort" title="Sortierung" aria-label="Sortierung">${opts(["value","set","name","added"],S.ui.sort,x=>({value:"Preis",set:"Set & Nr.",name:"Name",added:"Neueste"})[x])}</select>
     <button class="btn" data-act="mode" aria-label="Ansicht wechseln">${S.ui.mode==="grid"?"Tabelle":"Kacheln"}</button>
     <button class="btn desktop-only" data-act="add">+ Karte</button>
     <button class="btn pri desktop-only" data-act="update-prices">Alle Preise aktualisieren</button>
@@ -1164,9 +1176,9 @@ function tileHTML(it,dups){
   return `<div class="tile ${fx}" data-open="${it.uid}" style="${tk?`--type:${TYPE_COLORS[tk]}`:""}">
     <div class="badges"><span class="badge">${flag(it.lang)}</span><span>${dup?'<span class="badge warn">doppelt</span> ':""}${it.qty>1?`<span class="badge q">×${it.qty}</span>`:""}${it.status==="wish"?'<span class="badge">Wunsch</span>':""}</span></div>
     <div class="img">${imgTag(c,it)}</div>
-    <div class="meta"><div class="nm" title="${esc(dName(it,c))}">${esc(dName(it,c))}</div>${deName(it,c)?`<div class="sub" style="color:var(--ink2)">${esc(deName(it,c))}</div>`:""}
+    <div class="meta"><div class="nm" title="${esc(dName(it,c))}">${esc(dName(it,c))}</div><div class="sub" style="color:var(--ink2)">${esc(deName(it,c)||"")||"&nbsp;"}</div>
       <div class="sub">${esc(c.set?.abbr||c.set?.name||"Set unbekannt")} · ${esc(c.localId||"?")}${c.set?.official?"/"+c.set.official:""} ${rarityHTML(c.rarity)}</div>
-      <div class="pr"><span class="price" title="${esc(pi.src==="NM-Check"?"Günstigster NM-Preis auf Cardmarket, geprüft am "+fmtDate(pi.date):pi.src==="API"?`Schätzung: Cardmarket-${pi.apiKind} (alle Sprachen/Zustände) – für den echten Wert Preischeck machen`:"")}">${pi.src==="NM-Check"?"NM ":pi.src==="API"?"≈ ":""}${fmtEur(pi.v)}</span><span class="small muted">${esc(VARIANTS[it.variant]||"")}${pi.src==="manuell"?" · manuell":pi.ref?" · Ref":""}</span></div></div></div>`;
+      <div class="pr"><span class="price" title="${esc(pi.src==="NM-Check"?"Günstigster NM-Preis auf Cardmarket, geprüft am "+fmtDate(pi.date):pi.src==="API"?`Schätzung: Cardmarket-${pi.apiKind} (alle Sprachen/Zustände) – für den echten Wert Preischeck machen`:"")}">${pi.src==="NM-Check"?"NM ":pi.src==="API"?"≈ ":""}${fmtEur(pi.v)}</span><span class="small muted">${esc(VARIANTS[it.variant]||"")}${pi.ref?" · Ref":""}</span></div></div></div>`;
 }
 
 /* ===================== Ansicht: Dashboard ===================== */
@@ -1208,7 +1220,7 @@ function viewDashboard(){
 const groupKey=it=>`${it.catalogKey}|${it.lang}|${it.variant}`;
 function checkGroups(){const m=new Map();for(const it of owned()){const k=groupKey(it);if(!m.has(k))m.set(k,[]);m.get(k).push(it);}return m;}
 function apiUnit(it){const p=priceInfo({...it,manualPrice:null});return p.v;}
-function lastCheck(items){return items.map(i=>i.nmCheck).filter(Boolean).sort((a,b)=>(b.d||"").localeCompare(a.d||""))[0]||null;}
+function lastCheck(items){return items.map(nmCheckOf).filter(Boolean).sort((a,b)=>(b.d||"").localeCompare(a.d||""))[0]||null;}
 function buildQueue(mode,minVal,days){
   const out=[];const now=Date.now();
   for(const [k,items] of checkGroups()){
@@ -1583,11 +1595,11 @@ async function openDetail(uidv){
      ${frame?`<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Mein Foto / Video-Frame anzeigen</summary><img src="${frame}" alt="Eigenes Foto der Karte" style="width:100%;border-radius:8px;margin-top:6px"></details>`:""}</div>
    <div><h2 style="margin:0 0 4px">${flag(it.lang,false)} ${esc(dName(it,c))}${deName(it,c)?` <span style="font-weight:500;color:var(--ink2)">· ${esc(deName(it,c))}</span>`:""}</h2>
     <div class="muted">${esc([dName(it,c)!==c.name?c.name+" ("+c.lang.toUpperCase()+"-Katalog)":"",c.names?.en].filter(x=>x&&x!==dName(it,c)).join(" · "))}${c.speciesApprox?' <span class="small">(deutscher/englischer Name abgeleitet aus dem Artnamen – keine deutsche Ausgabe gefunden)</span>':""}</div>
-    <div class="row" style="margin:10px 0"><span class="price" style="font-size:22px">${fmtEur(p.v)}</span><span class="small muted">${p.src==="NM-Check"?`günstigster NM-Preis (${esc(LANG[it.lang]?.label||it.lang)}) auf Cardmarket · geprüft am ${fmtDate(p.date)}`:p.src==="manuell"?"manueller Preis":p.v!=null?`Schätzung: Cardmarket-${p.apiKind} über alle Sprachen/Zustände · Stand ${fmtDate(p.date)} – für den echten Wert Preischeck machen`:"kein Preis verfügbar"}</span>
+    <div class="row" style="margin:10px 0"><span class="price" style="font-size:22px">${fmtEur(p.v)}</span><span class="small muted">${p.src==="NM-Check"?`günstigster NM-Preis (${esc(LANG[it.lang]?.label||it.lang)}) auf Cardmarket · geprüft am ${fmtDate(p.date)}`:p.v!=null?`Schätzung: Cardmarket-${p.apiKind} über alle Sprachen/Zustände · Stand ${fmtDate(p.date)} – für den echten Wert Preischeck machen`:"kein Preis verfügbar"}</span>
      ${dexBadge(dexOfCatalog(c))}
     ${p.ref?`<span class="badge warn" title="Katalog/Preis aus ${esc(it.catalogLang)}-Ausgabe">Referenz: ${esc(it.catalogLang.toUpperCase())}-Ausgabe</span>`:""}
      <a class="btn pri" href="${esc(cmCheckURL(it))}" target="cardmarket" rel="noopener">Auf Cardmarket öffnen</a></div>
-    ${it.nmCheck?.noOffer?`<p class="small banner">Beim NM-Check am ${fmtDate(it.nmCheck.d)} gab es kein Near-Mint-Angebot in dieser Sprache.</p>`:""}
+    ${nmCheckOf(it)?.noOffer?`<p class="small banner">Beim NM-Check am ${fmtDate(it.nmCheck.d)} gab es kein Near-Mint-Angebot in dieser Sprache.</p>`:""}
     <div class="row small"><span>Ab-Preis: <strong>${fmtEur(p.low)}</strong></span><span>Trend: <strong>${fmtEur(p.trend)}</strong></span><span>API Ø 30 Tage: <strong>${fmtEur(p.avg30)}</strong></span><span class="muted">${p.holoField?"(Holo/Reverse-Preisfeld)":"(Normal-Preisfeld)"} · Stand ${fmtDate(p.apiDate)}</span></div>
     ${(it.nmHistory||[]).length?`<div class="small muted" style="margin-top:8px">NM-Check-Verlauf</div>${sparkline(it.nmHistory.map(h=>({d:h.d,v:h.v})),300,56)}`:""}
     <div class="small muted" style="margin-top:8px">Ab-Preis-Verlauf (alle Sprachen)</div><div style="margin:2px 0 8px">${sparkline(itemHistory(it),300,56)}</div>
@@ -1630,13 +1642,16 @@ async function openDetail(uidv){
   resolveImage(c,"high").then(r=>{const n=$("#imgSrcNote",m);if(n) n.textContent=it.ownImage?"Bild: eigenes Bild":r?`Bild: ${r.src}`:(it.hasFrame?"Bild: Video-Frame – keine Bildquelle hat diese Karte. Unten kannst du ein Bild suchen und einfügen.":"Kein Bild gefunden – unten kannst du eins suchen und einfügen.");
     if(!r&&!it.ownImage){const d=$("#imgTools",m);if(d) d.open=true;}}).catch(()=>{});
   m.querySelectorAll("[data-open2]").forEach(a=>a.onclick=e=>{e.preventDefault();m.remove();openDetail(a.dataset.open2);});
-  $("#dSave",m).onclick=async()=>{
+  $("#dSave",m).onclick=async()=>{const oldPrice=it.manualPrice??null;
     for(const el of $$("#editForm [name]",m)){const path=el.name.split(".");let v=el.value;
       if(["qty","location.page","location.slot"].includes(el.name)) v=v===""?"":Number(v);
       if(["manualPrice","purchase.price"].includes(el.name)) v=v===""?null:Number(v);
       if(["graded.is","favorite"].includes(el.name)) v=v==="true";
       if(path.length===2){it[path[0]]=it[path[0]]||{};it[path[0]][path[1]]=v;}else it[path[0]]=v;}
     it.notes=$("#notes",m).value;
+    if(it.manualPrice!==oldPrice){const d=today();
+      if(it.manualPrice==null) it.nmCheck=null;
+      else{it.nmCheck={v:it.manualPrice,d,lang:it.lang};it.nmHistory=(it.nmHistory||[]).filter(h=>h.d!==d);it.nmHistory.push({d,v:it.manualPrice});}}
     if(it.qty===0&&it.status!=="wish"&&!confirm("Anzahl 0: Eintrag behalten (z. B. als verkauft)? Abbrechen = trotzdem speichern.")){}
     await saveItem(it);toast("Gespeichert.","ok");m.remove();render();};
   $("#dPrice",m).onclick=async()=>{try{busy("Preis wird abgerufen …",.5);await ensureCatalog(c.lang,c.id,{refresh:true});busy(null);m.remove();openDetail(uidv);render();}catch(e){busy(null);toast(germanError(e),"err");}};
