@@ -580,8 +580,8 @@ const S = {items:[],catalog:new Map(),prices:new Map(),settings:{...DEFAULT_SETT
   ui:{q:"",f:{set:"",lang:"",rarity:"",type:"",variant:"",status:"",pmin:"",pmax:""},sort:"value",mode:"grid",binder:"",setOpen:null},review:null};
 async function loadAll(){
   S.items=await dbAll("items");
-  for(const c of await dbAll("catalog")) S.catalog.set(c.key,c);
-  for(const p of await dbAll("prices")) S.prices.set(p.key,p);
+  for(const c of await dbAll("catalog")){if(wrongCmId(c.key,c.idProduct)){c.idProduct=fixCmId(c.key,c.idProduct);await dbPut("catalog",c);}S.catalog.set(c.key,c);}
+  for(const p of await dbAll("prices")){if(dropWrongPrice(p)) await dbPut("prices",p);S.prices.set(p.key,p);}
   S.settings={...DEFAULT_SETTINGS,...(await dbGet("meta","settings")||{})};
   S.meta.lastBackup=await dbGet("meta","lastBackup");
   S.meta.valueHistory=await dbGet("meta","valueHistory")||[];
@@ -649,7 +649,7 @@ async function mergeRemote(rem){
   for(const u of Object.keys(S.meta.tomb||{})) if(!(rem.tombstones||{})[u]) res.localNewer=true;
   S.items=[...local.values()];S.meta.tomb=tomb;await dbPut("meta",tomb,"tombstones");
   // Preise: Verlauf zusammenführen, aktueller Cardmarket-Stand – der neuere Abruf gewinnt
-  const remP=new Map((rem.prices||[]).map(rp=>[rp.key,rp]));
+  const remP=new Map((rem.prices||[]).map(rp=>{if(dropWrongPrice(rp)) res.localNewer=true;return [rp.key,rp];}));
   for(const rp of remP.values()){const p=S.prices.get(rp.key)||{key:rp.key,history:[]};const m=new Map((p.history||[]).map(h=>[h.d,h]));let add=0;
     for(const h of rp.history||[]) if(!m.has(h.d)){m.set(h.d,h);add++;}
     if(add) p.history=[...m.values()].sort((a,b)=>a.d.localeCompare(b.d));
@@ -737,8 +737,19 @@ async function setDetail(lang,setId,force=false){
   await dbPut("sets",s);return s;
 }
 function pickCm(cm){if(!cm) return null;const o={};for(const k of ["updated","idProduct","avg","low","trend","avg1","avg7","avg30","avg-holo","low-holo","trend-holo","avg1-holo","avg7-holo","avg30-holo"]) if(cm[k]!=null) o[k]=cm[k];return o;}
+/* Korrektur: TCGdex nennt beim japanischen Set M6a („30th Celebration“) die Cardmarket-Nummern der vereinfacht-chinesischen Ausgabe.
+   Abgeglichen mit Cardmarkets Produktliste (01.01.2027): gleiche Karten, Nummern um 414 bzw. 413 verschoben. Nennt TCGdex später
+   die richtigen Nummern, greift hier nichts mehr. Die Preise gehören ebenfalls zur chinesischen Ausgabe und werden verworfen. */
+const M6A_KEY="ja:M6a-";
+const wrongCmId=(key,id)=>String(key).startsWith(M6A_KEY)&&id>=908179&&id<=908351;
+const fixCmId=(key,id)=>wrongCmId(key,id)?id-(id<=908281?414:413):id??null;
+function dropWrongPrice(p){ // true, wenn falsche Werte entfernt wurden
+  if(!p||!String(p.key).startsWith(M6A_KEY)) return false;const id=p.latest?.idProduct;
+  if(id&&!wrongCmId(p.key,id)) return false;if(!p.latest&&!p.history?.length) return false;
+  p.latest=null;p.history=[];return true;
+}
 async function recordPrice(key,raw){
-  const cm=pickCm(raw?.pricing?.cardmarket);const fetched=new Date().toISOString();
+  let cm=pickCm(raw?.pricing?.cardmarket);if(cm&&wrongCmId(key,cm.idProduct)) cm=null;const fetched=new Date().toISOString();
   let p=S.prices.get(key)||{key,history:[]};
   p.latest=cm;p.fetchedAt=fetched;
   if(cm){const d=today();const h={d,low:cm.low??null,lowHolo:cm["low-holo"]??null,trend:cm.trend??null,avg30:cm.avg30??null,trendHolo:cm["trend-holo"]??null,avg30Holo:cm["avg30-holo"]??null};
@@ -800,7 +811,7 @@ async function ensureCatalog(lang,id,{refresh=false}={}){
     regulationMark:raw.regulationMark||null,legal:raw.legal||null,variants:raw.variants||null,dexId:raw.dexId||null,
     text:cardText(raw),
     deTwin:deTwin?{id:deTwin.id,name:deTwin.name,set:deTwin.set?.name||null,localId:deTwin.localId,official:deTwin.set?.cardCount?.official??null,text:cardText(deTwin)}:null,
-    image:raw.image||null,idProduct:raw.pricing?.cardmarket?.idProduct??raw.thirdParty?.cardmarket??null,fetchedAt:new Date().toISOString()};
+    image:raw.image||null,idProduct:fixCmId(key,raw.pricing?.cardmarket?.idProduct??raw.thirdParty?.cardmarket),fetchedAt:new Date().toISOString()};
   S.catalog.set(key,c);await dbPut("catalog",c);
   await recordPrice(key,raw);
   if(!c.image&&altLangOf(lang)){if(en&&lang!=="en"){c.imageAlt=en.image||null;c.imageAltLang="en";c.altChecked=true;await dbPut("catalog",c);}else await findAltImage(c);}
@@ -1587,8 +1598,8 @@ function migrate(j){/* schemaVersion 1 ist aktuell; künftige Migrationen hier s
 async function applyBackup(j,replace){
   busy("Backup wird eingespielt …",.2);
   if(replace){for(const s of ["items","catalog","prices","frames","sets"]) await dbClear(s);S.items=[];S.catalog.clear();S.prices.clear();frameCache.clear();}
-  for(const c of j.catalog||[]){await dbPut("catalog",c);S.catalog.set(c.key,c);}
-  for(const p of j.prices||[]){await dbPut("prices",p);S.prices.set(p.key,p);}
+  for(const c of j.catalog||[]){c.idProduct=fixCmId(c.key,c.idProduct);await dbPut("catalog",c);S.catalog.set(c.key,c);}
+  for(const p of j.prices||[]){dropWrongPrice(p);await dbPut("prices",p);S.prices.set(p.key,p);}
   for(const s of j.sets||[]) await dbPut("sets",s);
   for(const [k,v] of Object.entries(j.frames||{})){await dbPut("frames",v,k);frameCache.delete(k);}
   for(const it of j.items||[]) await saveItem(it);
